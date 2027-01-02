@@ -185,7 +185,7 @@ describe("the subagent on a Claude Code run", () => {
       claudeCode.answerHook("pre-tool-use", JSON.stringify(input), { unattended: false });
     });
     expect(agents()).toEqual(["a0", "a1"]);
-    // Naming the subagent binds nothing: the rules that match a stop to its run stay as they were.
+    // Naming a task binds nothing: only the subagent's start prompt does, which these calls do not give.
     expect(withStore((store) => store.unendedRuns().map((run) => store.boundAgentId(run.id)))).toEqual([null, null]);
   });
 

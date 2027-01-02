@@ -35,13 +35,13 @@ Use a verb-led task title of 3–7 words. For exceptions, see the [title guide](
 
 - `intent` gives the general rule, why, affected contracts, where values live, assumptions and exclusions. Name material errors and edge cases and the home for new files.
 - `files` names permitted paths. `criteria` lists 2–5 observable code criteria with issue outcomes or decisions in brackets, then “Scope: only … changed”. Add “Tests: <file>: <cases>” or “Tests: none” with why, then “Test scope: only … written, changed or run”. Name the failing-first test for a bug.
-- `doc` identifies the design doc when applicable. `checks` adds targeted commands beyond project checks. Use project scripts. `review` and `review_reason` record the pick and why.
+- `doc` identifies the design doc when applicable. `checks` adds targeted commands beyond project checks. Use project scripts. Include each test the criteria need that opens a local port, drives a browser or lists processes: a Worker's shell sandbox can refuse it, and the close runs it outside that shell. `review` and `review_reason` record the pick and why.
 
 Trace every outcome to criteria or an explicit exclusion. For unusual test reach, scope or criteria, see the [task spec guide](references/acceptance.md#the-task-spec).
 
 ## Step 6. Dry-run the checks
 
-Use `check_dry_run` on the feature tip before dispatch. Existing checks should pass. For a test the Worker will write, validate the available test command now. The Worker adds the test and proves it fails for the reported behavior before the fix. For a failed dry run, see [troubleshooting](references/planning-details.md#troubleshooting).
+Use `check_dry_run` on the feature tip before dispatch. Existing checks should pass. For a test the Worker will write, validate the available test command now. The Worker adds the test and proves it fails for the reported behavior before the fix. When only a test the Worker's shell can refuse shows the bug, reproduce it yourself first and give the command and its output in `intent`, as the Worker cannot show that failure. For a failed dry run, see [troubleshooting](references/planning-details.md#troubleshooting).
 
 ## Step 7. Start and dispatch the task
 

@@ -1,8 +1,8 @@
 // Claude Code's PreToolUse, PostToolUseFailure and SubagentStop hooks, translated into tmb events and answered.
 import { expectRequestsAsCost, workIn } from "../../../lib/model-requests.ts";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
@@ -617,6 +617,184 @@ describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", (
     expect(withStore((store) => store.getRun(runId))).toMatchObject({
       outcome: "finished",
       cost: [{ model: "m-1", inputTokens: 15, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 }],
+    });
+  });
+});
+
+describe("a worker Claude Code resumes on another task, all its turns in one transcript", () => {
+  const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
+  const WORKER = { session_id: "cc-1", agent_id: "w-1", agent_type: "worker" };
+  let lines: string[];
+  let first: string;
+  let second: string;
+
+  beforeEach(() => {
+    lines = [];
+    createRecord();
+    [first, second] = [newTask(), newTask()];
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const newTask = (): string =>
+    withStore((store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree: mkdtempSync(path.join(project, "wt-")) }));
+  const at = (time: string) => `2026-12-01T${time}.000Z`;
+  const clock = (time: string) => setSystemTime(new Date(at(time)));
+  const wrote = (time: string, line: Record<string, unknown>) => void lines.push(JSON.stringify({ timestamp: at(time), ...line }));
+  /** One answer with one tool call, written as two lines that repeat its tokens, and the call's result. */
+  function answered(time: string, id: string, input_tokens: number, resultAt = time): void {
+    const answer = (content: unknown) => ({ type: "assistant", effort: "high", message: { id, model: "claude-opus-5-5", content: [content], usage: { input_tokens, output_tokens: 1 } } });
+    wrote(time, answer({ type: "text", text: "On it." }));
+    wrote(time, answer({ type: "tool_use", id: `t-${id}`, name: "Read", input: {} }));
+    wrote(resultAt, { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: `t-${id}`, content: "done" }] } });
+  }
+  const mainTranscript = () => path.join(project, "projects", "-work", "cc-1.jsonl");
+  const ownTranscript = () => path.join(project, "projects", "-work", "cc-1", "subagents", "agent-w-1.jsonl");
+  /** The worker's call naming `task`, as Claude Code raises it: with the main session's transcript, beside which the worker's own lies. */
+  function callNaming(time: string, task: string): void {
+    clock(time);
+    expect(preToolUse("mcp__tmb__task_brief", { id: task }, { ...WORKER, transcript_path: mainTranscript() })).toBe("");
+  }
+  function nameTask(time: string, task: string): void {
+    mkdirSync(path.dirname(ownTranscript()), { recursive: true });
+    // Claude Code can be writing the last line.
+    writeFileSync(ownTranscript(), `${lines.join("\n")}\n{"type":"assis`);
+    callNaming(time, task);
+  }
+  function startOnFirst(): void {
+    clock("10:00:00");
+    expect(preToolUse("Agent", { subagent_type: "worker", prompt: `task_id=${first}` }, { session_id: "cc-1" })).toBe("");
+    wrote("10:00:01", { type: "user", message: { role: "user", content: `task_id=${first}` } });
+    nameTask("10:00:02", first);
+  }
+  function close(time: string, task: string): void {
+    clock(time);
+    withStore((store) => {
+      store.updateTask(planner, task, { state: "in_review", move: { cause: "checks_passed", causeRef: null } });
+      for (const { id } of store.openRuns("worker", task)) store.endRun(planner, id, { outcome: "finished", cost: null });
+    });
+  }
+  function stop(time: string): void {
+    clock(time);
+    const file = path.join(project, "agent-w-1.jsonl");
+    writeFileSync(file, lines.join("\n"));
+    expect(adapter.answerHook("subagent-stop", JSON.stringify({ hook_event_name: "SubagentStop", cwd: project, ...WORKER, agent_transcript_path: file }), ATTENDED)).toBe("");
+  }
+  const runsOn = (task: string) => withStore((store) => store.listTaskRuns(task));
+  const reads = (calls: number) => ({ toolCalls: calls, tools: { Read: { calls, resultChars: 4 * calls } } });
+
+  test("has a run on each, whose tokens and tool calls add up to the transcript's", () => {
+    startOnFirst();
+    answered("10:04:00", "m1", 10);
+    close("10:05:00", first);
+    answered("10:05:30", "m2", 200);
+    stop("10:06:00");
+    const before = runsOn(first);
+    expect(before).toMatchObject([{ outcome: "finished", cost: [{ inputTokens: 210, outputTokens: 2 }], ...reads(2) }]);
+
+    wrote("10:10:00", { type: "user", message: { role: "user", content: "Now the other task." } });
+    answered("10:10:01", "m3", 3000);
+    nameTask("10:10:05", second);
+    answered("10:14:00", "m4", 40_000);
+    close("10:15:00", second);
+    stop("10:16:00");
+    expect(runsOn(second)).toMatchObject([
+      { outcome: "finished", startedAt: at("10:10:05"), endedAt: at("10:15:00"), resumedFrom: before[0]!.id, model: "claude-opus-5-5", effort: "high", runner: "worker", usageSource: "transcript", cost: [{ inputTokens: 43_000, outputTokens: 2 }], ...reads(2) },
+    ]);
+    expect(runsOn(first)).toEqual(before);
+  });
+
+  test("or on the same task again, which it then closes, has one run with both stretches", () => {
+    startOnFirst();
+    answered("10:04:00", "m1", 10);
+    stop("10:05:00");
+    expect(runsOn(first)).toMatchObject([{ outcome: "stopped", cost: [{ inputTokens: 10, outputTokens: 1 }], ...reads(1) }]);
+
+    wrote("10:10:00", { type: "user", message: { role: "user", content: "Go on." } });
+    nameTask("10:10:05", first);
+    answered("10:14:00", "m2", 200);
+    close("10:15:00", first);
+    stop("10:16:00");
+    const both = runsOn(first);
+    expect(both).toMatchObject([{ outcome: "finished", endedAt: at("10:15:00"), model: "claude-opus-5-5", effort: "high", usageSource: "transcript", cost: [{ inputTokens: 210, outputTokens: 2 }], ...reads(2) }]);
+    stop("10:17:00");
+    expect(runsOn(first)).toEqual(both);
+  });
+
+  test("in the same turn, its one stop measures both runs, a result after the first's close included", () => {
+    startOnFirst();
+    answered("10:04:00", "m1", 10, "10:05:01");
+    close("10:05:00", first);
+    answered("10:05:30", "m2", 200);
+    nameTask("10:06:00", second);
+    answered("10:07:00", "m3", 3000);
+    close("10:08:00", second);
+    stop("10:09:00");
+    expect(runsOn(first)).toMatchObject([{ outcome: "finished", endedAt: at("10:05:00"), model: "claude-opus-5-5", cost: [{ inputTokens: 10 }], ...reads(1) }]);
+    expect(runsOn(second)).toMatchObject([{ outcome: "finished", cost: [{ inputTokens: 3200 }], ...reads(2) }]);
+  });
+
+  test("in the same turn, after one more call on the first, has the same two runs", () => {
+    startOnFirst();
+    answered("10:04:00", "m1", 10);
+    close("10:05:00", first);
+    nameTask("10:05:10", first);
+    answered("10:05:30", "m2", 200);
+    nameTask("10:06:00", second);
+    answered("10:07:00", "m3", 3000);
+    close("10:08:00", second);
+    stop("10:09:00");
+    expect(runsOn(first)).toMatchObject([{ outcome: "finished", cost: [{ inputTokens: 10 }], ...reads(1) }]);
+    expect(runsOn(second)).toMatchObject([{ outcome: "finished", resumedFrom: runsOn(first)[0]!.id, cost: [{ inputTokens: 3200 }], ...reads(2) }]);
+  });
+
+  describe("whose first call names another task,", () => {
+    function startWorker(time: string, task: string): void {
+      clock(time);
+      expect(preToolUse("Agent", { subagent_type: "worker", prompt: `task_id=${task}` }, { session_id: "cc-1" })).toBe("");
+    }
+    const agentsOn = (task: string) => runsOn(task).map(({ id }) => withStore((store) => store.boundAgentId(id)));
+    let other: string;
+    beforeEach(() => {
+      other = newTask();
+      startWorker("10:00:00", first);
+      startWorker("10:00:01", other);
+      wrote("09:00:00", { type: "attachment", attachment: {} });
+      wrote("10:00:02", { type: "user", message: { role: "user", content: `task_id=${first}\nÜber the whole task` } });
+    });
+
+    test("is bound to its own run by the start prompt in its file, and its next task gets a run", () => {
+      nameTask("10:00:05", other);
+      expect([first, other].map(agentsOn)).toEqual([["w-1"], [null]]);
+      answered("10:04:00", "m1", 10);
+      close("10:05:00", first);
+      nameTask("10:06:00", second);
+      answered("10:07:00", "m2", 3000);
+      close("10:08:00", second);
+      stop("10:09:00");
+      expect(runsOn(first)).toMatchObject([{ outcome: "finished", cost: [{ inputTokens: 10 }] }]);
+      expect(runsOn(second)).toMatchObject([{ outcome: "finished", resumedFrom: runsOn(first)[0]!.id, cost: [{ inputTokens: 3000 }] }]);
+      expect(runsOn(other)).toMatchObject([{ endedAt: null, cost: null }]);
+    });
+
+    test("is bound by no call while its file is missing, and its stop ends its run", () => {
+      callNaming("10:00:05", other);
+      callNaming("10:00:06", first);
+      expect([first, other].map(agentsOn)).toEqual([[null], [null]]);
+      answered("10:04:00", "m1", 10);
+      stop("10:05:00");
+      expect(runsOn(first)).toMatchObject([{ outcome: "stopped", cost: [{ inputTokens: 10 }] }]);
+      expect(runsOn(other)).toMatchObject([{ endedAt: null, cost: null }]);
+    });
+
+    test("has its file read up to the start prompt alone, however long it is", () => {
+      mkdirSync(path.dirname(ownTranscript()), { recursive: true });
+      writeFileSync(ownTranscript(), `${lines.join("\n")}\n`);
+      // Too large to read whole; the added part takes no disk space.
+      truncateSync(ownTranscript(), 2 ** 33);
+      callNaming("10:00:05", other);
+      expect([first, other].map(agentsOn)).toEqual([["w-1"], [null]]);
     });
   });
 });

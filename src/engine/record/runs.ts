@@ -15,7 +15,7 @@ import { type Billing, type EffortSource, type StopCause, type UsageSource, Valu
 
 /** What a run's stop says of its usage: where its tokens came from, and its tool calls when the host's transcript gave them. */
 export type RunUsage = { usageSource: UsageSource; toolCalls?: number | null; tools?: Record<string, ToolUse> | null };
-/** The event data key that marks a subagent named on a run by its start's bind (bindRunAgent), not by a stop. */
+/** The event data key that marks a subagent named on a run by a bind at its start or its call (bindRunAgent), not by a stop. */
 const BOUND_AT_START = "bound_at_start";
 /** The event data key that names the subagent a host resumed, on the event that reopened its run. */
 const REOPENED_FOR = "reopened_for";
@@ -71,7 +71,7 @@ export type Run = {
   effort: string | null;
   /** Where `effort` came from; null exactly when `effort` is. */
   effortSource: EffortSource | null;
-  /** The stopped run of the same role and task, or feature branch, that this one resumes. */
+  /** The run this one resumes: a stopped one of the same role and task, or feature branch, or the last run of its subagent, on another task or on this one before it was put back in progress. */
   resumedFrom: string | null;
   /** Why a stopped run stopped, when tmb knows; never set on a finished run. */
   stopCause: StopCause | null;
@@ -231,6 +231,9 @@ export const NOT_MEASURED: UsageSource = "not_measured";
 /** Whether run `runs` has a reading of its own. One from before a stop named its source shows it by the totals held for it; requests alone may come from the reading of the run that started its agent. */
 const IS_MEASURED = `(coalesce(runs.usage_source, '${NOT_MEASURED}') <> '${NOT_MEASURED}' OR EXISTS (
   SELECT 1 FROM usage_groups JOIN model_requests ON model_requests.group_id = usage_groups.id WHERE usage_groups.run_id = runs.id AND model_requests.total IN ('split', 'unsplit')))`;
+/** Whether run `runs` was reopened after its usage was last told: only a reopening writes an empty end on a run that a stop measured. */
+const WENT_ON_UNMEASURED = `EXISTS (SELECT 1 FROM events AS reopened WHERE reopened.record_id = runs.id AND json_type(reopened.data, '$.ended_at') = 'null'
+  AND reopened.id > (SELECT max(told.id) FROM events AS told WHERE told.record_id = runs.id AND json_extract(told.data, '$.usage_source') IS NOT NULL))`;
 
 /** What a run used, by its requests: none when its reading gave the record no request of its own, null when it has no reading. */
 export const costOfRun = (held: ModelUsage[] | undefined, usageSource: UsageSource | null): ModelUsage[] | null => held ?? (usageSource === null || usageSource === NOT_MEASURED ? null : []);
@@ -532,7 +535,7 @@ export class RunRepository {
     return this.agentRuns(role, host, hostAgentId).at(-1) ?? null;
   }
 
-  /** Every run agentRun may give, by its start, oldest first: a subagent has more than one when it was given follow-up turns. */
+  /** Every run agentRun may give, by its start, oldest first: a subagent has more than one when it was given follow-up turns or another task. */
   agentRuns(role: RoleName, host: string, hostAgentId: string): Run[] {
     return this.toRuns(this.log.db
       .query(
@@ -604,7 +607,7 @@ export class RunRepository {
   }
 
   /**
-   * Names on an open run the host's subagent that runs it, when its start comes after the spawn that
+   * Names on an open run the host's subagent that runs it, when its start or its call comes after the spawn that
    * opened the run, so its stop ends that run among several open ones. `startId` names tmb's own start of the
    * host, when tmb started it, and `options` how.
    */
@@ -622,11 +625,11 @@ export class RunRepository {
     ).get(id)?.name ?? null;
   }
 
-  /** The ended runs that the planner of session `sessionId` started on `host`, whose start named a subagent and whose usage nothing told, each with that subagent, but those that never started; the first started first. */
-  unmeasuredAgentRuns(host: string, sessionId: string): { run: Run; hostAgentId: string }[] {
+  /** The ended runs that the planner of session `sessionId` started on `host`, whose start named a subagent and whose usage nothing told, each with that subagent, but those that never started; the first started first. With `orWentOn`, also those reopened after their usage was last told. */
+  unmeasuredAgentRuns(host: string, sessionId: string, orWentOn = false): { run: Run; hostAgentId: string }[] {
     const rows = this.log.db.query(
       `SELECT * FROM runs WHERE host = ? AND session_id IN (SELECT value FROM json_each(?))
-       AND ended_at IS NOT NULL AND usage_source IS NULL AND NOT ${IS_MEASURED} AND (stop_cause IS NULL OR stop_cause <> 'not_started')
+       AND ended_at IS NOT NULL AND ((usage_source IS NULL AND NOT ${IS_MEASURED})${orWentOn ? ` OR ${WENT_ON_UNMEASURED}` : ""}) AND (stop_cause IS NULL OR stop_cause <> 'not_started')
        ORDER BY started_at, id`,
     ).all(host, JSON.stringify(sessionsOfPlanner(this.log, sessionId))) as RunRow[];
     return this.toRuns(rows).flatMap((run) => {
