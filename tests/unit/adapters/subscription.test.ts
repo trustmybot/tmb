@@ -389,9 +389,9 @@ for (const live of ["weekly", "five_hour"] as const) {
       await source.recordSnapshot(report(99, 0), env, async () => auth);
       setSystemTime(new Date(now + 10));
       const gate = Promise.withResolvers<typeof auth>();
-      const pending = source.recordSnapshot(report(1, 1), env, () => gate.promise);
+      const pending = source.recordSnapshot(report(1, 301), env, () => gate.promise);
       setSystemTime(new Date(now + 20));
-      await source.recordSnapshot(report(1, 4, other), env, async () => auth);
+      await source.recordSnapshot(report(1, 603, other), env, async () => auth);
       if (!delayed) {
         gate.resolve(auth);
         await pending;
@@ -403,15 +403,15 @@ for (const live of ["weekly", "five_hour"] as const) {
       const read = () => source.readSnapshot(env, async () => auth);
       expect((await read())[live]?.used).toBe(99);
       expect((await read()).observedAt).toBe(now + 20);
-      for (const [used, offset] of [[70, 2], [91, 1], [10, 2], [3, 0]] as const) {
+      for (const [used, offset] of [[70, 602], [91, 301], [10, 602], [3, 0]] as const) {
         await source.recordSnapshot(report(used, offset), env, async () => auth);
       }
       expect((await read())[live]?.used).toBe(99);
       setSystemTime(new Date(resets * 1000));
       expect((await read())[live]?.used).toBe(91);
-      setSystemTime(new Date((resets + 1) * 1000));
+      setSystemTime(new Date((resets + 301) * 1000));
       expect((await read())[live]?.used).toBe(70);
-      setSystemTime(new Date((resets + 2) * 1000));
+      setSystemTime(new Date((resets + 602) * 1000));
       expect((await read())[live]).toBeUndefined();
     });
   }
@@ -421,8 +421,8 @@ for (const live of ["weekly", "five_hour"] as const) {
       const reports = [
         { [key]: { used_percentage: changedReset ? 99 : 89, resets_at: resets },
           [other]: { used_percentage: 98, resets_at: resets } },
-        { [key]: { used_percentage: 90, resets_at: resets + Number(changedReset) } },
-        { [other]: { used_percentage: 1, resets_at: resets + 2 } },
+        { [key]: { used_percentage: 90, resets_at: resets + (changedReset ? 301 : 0) } },
+        { [other]: { used_percentage: 1, resets_at: resets + 302 } },
       ];
       for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
         const writes = reports.map((rate_limits, index) => {
@@ -439,8 +439,8 @@ for (const live of ["weekly", "five_hour"] as const) {
         const quota = await source.readSnapshot(env, async () => auth);
         expect(quota[live]?.used).toBe(changedReset ? 99 : 90);
         expect(quota[live]?.resetAt).toBe(resets * 1000);
-        expect(quota[live]?.scoringResetAt).toBe(changedReset ? (resets + 1) * 1000 : undefined);
-        expect(quota[sibling]?.scoringResetAt).toBe((resets + 2) * 1000);
+        expect(quota[live]?.scoringResetAt).toBe(changedReset ? (resets + 301) * 1000 : undefined);
+        expect(quota[sibling]?.scoringResetAt).toBe((resets + 302) * 1000);
         expect(quota[sibling]?.used).toBe(98);
         expect(quota.observedAt).toBe(now + 10);
         setSystemTime(new Date(now + 30));
@@ -452,19 +452,104 @@ for (const live of ["weekly", "five_hour"] as const) {
   }
 }
 
-test("overflow blocks both windows until the last conflicting reset without extending to new resets", async () => {
-  setSystemTime(new Date((resets - 600) * 1000));
-  const read = () => source.readSnapshot(env, async () => auth);
-  for (let index = 0; index < 18; index++) {
-    const reading = { used_percentage: 1.2345678901234567, resets_at: resets + index };
-    await source.recordSnapshot(JSON.stringify({ rate_limits: { five_hour: reading, seven_day: reading } }), env, async () => auth);
-    const quota = await read();
-    expect(quota.five_hour?.used).toBe(index < 16 ? reading.used_percentage : 100);
-    expect(quota.weekly?.used).toBe(quota.five_hour?.used);
+function bothClaudeWindows(used_percentage: number, resets_at: number) {
+  const reading = { used_percentage, resets_at };
+  return JSON.stringify({ rate_limits: { five_hour: reading, seven_day: reading } });
+}
+
+test("20 reports with one-second reset shifts keep one peak in each Claude window", async () => {
+  const now = (resets - 600) * 1000;
+  for (let index = 0; index < 20; index++) {
+    setSystemTime(new Date(now + index * 1000));
+    await record(bothClaudeWindows(10, resets + index));
   }
-  setSystemTime(new Date((resets + 16) * 1000));
-  expect((await read()).weekly?.resetAt).toBe((resets + 17) * 1000);
-  expect((await read()).five_hour?.used).toBeLessThan(2);
+  const peak = { used: 10, resetAt: (resets + 19) * 1000 };
+  const quota = await readClaude();
+  expect(quota.five_hour).toEqual(peak);
+  expect(quota.weekly).toEqual(peak);
+  expect(quota.observedAt).toBe(now + 19_000);
+  expect(quota.validUntil).toBeUndefined();
+});
+
+for (const gap of [300, 301]) {
+  test(`Claude retains the high reading at its own reset with a ${gap}-second gap`, async () => {
+    const now = (resets - 600) * 1000;
+    setSystemTime(new Date(now));
+    await record(bothClaudeWindows(80, resets));
+    setSystemTime(new Date(now + 1000));
+    await record(bothClaudeWindows(10, resets + gap - 1));
+    setSystemTime(new Date(now + 2000));
+    await record(bothClaudeWindows(20, resets + gap));
+
+    const quota = await readClaude();
+    const peak = { used: 80, resetAt: resets * 1000 };
+    expect(quota.five_hour).toEqual(gap === 300 ? peak : { ...peak, scoringResetAt: (resets + gap) * 1000 });
+    expect(quota.weekly).toEqual(quota.five_hour);
+    expect(quota.observedAt).toBe(now + 2000);
+    expect(quota.validUntil).toBe(gap === 300 ? undefined : resets * 1000);
+    setSystemTime(new Date(resets * 1000));
+    if (gap === 300) await expect(readClaude()).rejects.toThrow("Missing quota");
+    else expect((await readClaude()).five_hour).toEqual({ used: 20, resetAt: (resets + gap) * 1000 });
+  });
+}
+
+for (const reverse of [false, true]) {
+  test(`Claude bounds distinct resets by merging the closest pair (reverse=${reverse})`, async () => {
+    const now = (resets - 600) * 1000;
+    const reports = Array.from({ length: 17 }, (_, index) => ({
+      reset: resets + index * 600 - (index === 9 ? 299 : 0),
+      used: index === 8 ? 50.12345678912345 : 1.2345678901234567,
+    }));
+    for (const [index, { reset, used }] of (reverse ? reports.toReversed() : reports).entries()) {
+      setSystemTime(new Date(now + index * 1000));
+      await record(bothClaudeWindows(used, reset));
+    }
+    const file = path.join(home, ".tmb-quota", "claude-code.json");
+    expect(statSync(file).size).toBeLessThanOrEqual(4096);
+    const { reset: earlier, used } = reports[8]!;
+    const later = reports[9]!.reset;
+    const quota = await readClaude();
+    expect(quota.five_hour).toMatchObject({ used, resetAt: later * 1000 });
+    expect(quota.weekly).toEqual(quota.five_hour);
+    setSystemTime(new Date(earlier * 1000));
+    expect((await readClaude()).five_hour).toMatchObject({ used, resetAt: later * 1000 });
+    setSystemTime(new Date(later * 1000));
+    expect((await readClaude()).five_hour?.used).toBe(reports[10]!.used);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    expect(saved.five_hour).toHaveLength(16);
+    expect(saved.weekly).toHaveLength(16);
+  });
+}
+
+test("Claude merges nearby peaks from an existing snapshot", async () => {
+  const now = (resets - 600) * 1000;
+  setSystemTime(new Date(now));
+  await record(bothClaudeWindows(80, resets));
+  const file = path.join(home, ".tmb-quota", "claude-code.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  saved.observedAt = now + 1000;
+  saved.weekly = [
+    { used: 20, resetAt: (resets + 300) * 1000 },
+    { used: 80, resetAt: resets * 1000, observedAt: now },
+  ];
+  writeFileSync(file, JSON.stringify(saved));
+  setSystemTime(new Date(saved.observedAt));
+  const quota = await readClaude();
+  expect(quota.weekly).toEqual({ used: 80, resetAt: resets * 1000 });
+  expect(quota.validUntil).toBeUndefined();
+});
+
+test("a legacy Claude overflow peak stays at 100% until its saved reset", async () => {
+  const now = (resets - 600) * 1000;
+  setSystemTime(new Date(now));
+  await record(status.replace("42.5", "100"));
+  setSystemTime(new Date(now + 1000));
+  await record(bothClaudeWindows(10, resets + 7500));
+
+  const resetAt = (resets + 7200) * 1000;
+  expect((await readClaude()).weekly).toEqual({ used: 100, resetAt });
+  setSystemTime(new Date(resetAt));
+  expect((await readClaude()).weekly).toBeUndefined();
 });
 
 test("a damaged reset cannot erase a valid peak or refresh its timestamp", async () => {

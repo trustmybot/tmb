@@ -6,6 +6,9 @@ import { homeFolder, isObject } from "../common/index.ts";
 import { type QuotaProbe, type QuotaWindow, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
 
 const windows = ["five_hour", "weekly"] as const;
+const RESET_TOLERANCE_MS = 5 * 60 * 1000;
+// Leave room for both windows within the 4096-byte file limit.
+const MAX_WINDOW_PEAKS = 16;
 const MAX_SESSION_STATES = 128;
 const MAX_STATE_AGE_MS = 8 * 24 * 60 * 60 * 1000;
 const MAX_STATE_FILE_BYTES = MAX_SESSION_STATES * 256 + 2;
@@ -18,21 +21,34 @@ function isApiDuration(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
-function retainPeak(peaks: Map<number, Peak>, reading: Peak) {
-  const prior = peaks.get(reading.resetAt);
-  if (!prior) peaks.set(reading.resetAt, reading);
-  else {
-    prior.used = Math.max(prior.used, reading.used);
-    prior.observedAt = Math.max(prior.observedAt, reading.observedAt);
+function mergePeaks(readings: Peak[]): Map<number, Peak> {
+  readings.sort((a, b) => a.resetAt - b.resetAt);
+  while (readings.length > 1) {
+    let closest = 0;
+    let gap = Infinity;
+    for (let i = 0; i + 1 < readings.length; i++) {
+      const distance = readings[i + 1]!.resetAt - readings[i]!.resetAt;
+      if (distance < gap) {
+        closest = i;
+        gap = distance;
+      }
+    }
+    const sameWindow = gap <= RESET_TOLERANCE_MS;
+    if (!sameWindow && readings.length <= MAX_WINDOW_PEAKS) break;
+    const earlier = readings[closest]!;
+    const later = readings[closest + 1]!;
+    readings.splice(closest, 2, {
+      used: Math.max(earlier.used, later.used),
+      // For distinct windows, keep both caps live through the later reset.
+      resetAt: sameWindow && earlier.used > later.used ? earlier.resetAt : later.resetAt,
+      observedAt: Math.max(earlier.observedAt, later.observedAt),
+    });
   }
+  return new Map(readings.map(peak => [peak.resetAt, peak]));
 }
 
 function storedWindows(peaks: Map<number, Peak>, observedAt: number) {
   const readings = [...peaks.values()];
-  // Leave room for both windows within the 4096-byte file limit.
-  if (readings.length > 16) {
-    return { used: 100, resetAt: Math.max(...peaks.keys()), observedAt: Math.max(...readings.map(p => p.observedAt)) };
-  }
   if (readings.length > 1) return readings;
   const only = readings[0];
   return only?.observedAt === observedAt ? { used: only.used, resetAt: only.resetAt } : only;
@@ -77,6 +93,7 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
       const value = input[!stored && key === "weekly" ? "seven_day" : key];
       if (value == null) continue;
       const readings = stored && Array.isArray(value) ? value : [value];
+      const peaks: Peak[] = [];
       for (const window of readings) {
         try {
           if (!isObject(window)) throw new Error("Invalid window");
@@ -88,12 +105,13 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
           if (stored && Number(window.resetAt) <= at) throw new Error("Invalid reset time");
           const receipt = stored ? Math.min(receivedAt, Number(window.resetAt) - 1) : receivedAt;
           const checked = quotaWindow(stored ? window.used : window.used_percentage, seconds, key === "weekly" ? 10080 : 300, receipt);
-          if (!stored || checked.resetAt > now) retainPeak(quota[key], { ...checked, observedAt: at });
+          if (!stored || checked.resetAt > now) peaks.push({ ...checked, observedAt: at });
         } catch (error) {
           if (!repair) throw error;
           // A corrupt sibling must neither erase a valid peak nor block a replacement.
         }
       }
+      quota[key] = mergePeaks(peaks);
     }
     if (!quota.five_hour.size && !quota.weekly.size) throw new Error("Missing quota");
     return quota;
@@ -245,7 +263,7 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
         quota.observedAt = Math.max(previous.observedAt, quota.observedAt);
         quota.receivedAt = Math.max(previous.receivedAt, quota.receivedAt);
         for (const key of windows) {
-          for (const peak of previous[key].values()) retainPeak(quota[key], peak);
+          quota[key] = mergePeaks([...previous[key].values(), ...quota[key].values()]);
         }
       }
       const saved = {
