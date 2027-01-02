@@ -199,7 +199,7 @@ export class FeatureReviewService {
     const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
     const namer = this.context.spawnName;
     const candidate = { kind: "feature", id: found.id, title: found.name } as const;
-    const namedLocally = (hostStart === null || (panel !== null && !readSettings(store).work_balancer)) && namer !== undefined && takesReview(found);
+    const namedLocally = (hostStart === null || (panel !== null && !readSettings(store).quota_balancer)) && namer !== undefined && takesReview(found);
     if (asked.spawn_alias !== undefined) {
       if (!namedLocally) throw new HandlerError("refused", "spawn_alias applies to a feature ready for a local reviewer launch");
       saveSpawnAlias(store, actor, namer, candidate, asked.spawn_alias);

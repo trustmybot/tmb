@@ -3,10 +3,10 @@
 // `tmb init` and every write of the file take it out (CONFIG.md, "Retired keys").
 import { withoutKeys } from "../platform/index.ts";
 import type { Store } from "../record/index.ts";
-import { HOST_BILLING_KEY, ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, resolutionRenamed } from "./setting-renames.ts";
+import { HOST_BILLING_KEY, ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, BALANCER_CONFLICT, LEGACY_BALANCER_KEY, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, resolutionRenamed } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES, type Settings } from "./setting-types.ts";
-import { keyShapeRefusal } from "./setting-validation.ts";
-import { lineEndOf, tomlAt, tomlKey, tomlKeyLines, type TomlTable, withoutTomlKey } from "./toml.ts";
+import { keyShapeRefusal, SettingError, validateSetting } from "./setting-validation.ts";
+import { lineEndOf, tomlAt, tomlKey, tomlKeyLines, tomlTableBlock, type TomlTable, withoutTomlKey } from "./toml.ts";
 
 /** Where a retired key may sit: at the top of the file, or in the repo defaults, each repo's table, the role models or the role hosts. */
 export type RetiredPlace = "top level" | typeof REPO_DEFAULTS_KEY | "repos" | "role_models" | "role_hosts";
@@ -24,6 +24,7 @@ const REPO_PLACES: readonly RetiredPlace[] = ["top level", REPO_DEFAULTS_KEY, "r
 export const RETIRED_KEYS: readonly RetiredKey[] = [
   { key: LEGACY_HOST_KEY, places: ["top level"], replacement: "host_roles", why: "host_roles names every host set up, where host named one" },
   { key: RESOLUTION_KEY_BEFORE_RENAME, places: REPO_PLACES, replacement: "graph_resolution", why: "the setting took the field's own term, and its values did too" },
+  { key: LEGACY_BALANCER_KEY, places: ["top level"], replacement: "quota_balancer", why: "Quota Balancer selects subscriptions by remaining quota" },
   { key: ISSUE_SYNC_BEFORE_TABLE, places: ["top level"], replacement: "sync", why: "sync says what comes in for each kind, where issue_sync covered issues alone" },
   { key: "branching_strategy", places: REPO_PLACES, replacement: null, why: "the planner groups the tasks into pull requests" },
   { key: "review_mode", places: REPO_PLACES, replacement: null, why: "every task is reviewed with its feature branch" },
@@ -145,6 +146,15 @@ export function removeRetiredKey(text: string, key: string, created: CreatedRole
   if (keyed !== null) throw keyed;
   const found = retiredSettings(text, created).filter(({ retired }) => retired.key === key);
   if (found.length === 0) return text;
+  if (key === LEGACY_BALANCER_KEY) {
+    if (Object.hasOwn(file, "quota_balancer")) throw new SettingError(BALANCER_CONFLICT, [key]);
+    const policy = validateSetting("quota_balancer", file[key]);
+    // A table header may follow another table, where a dotted replacement would belong to that table.
+    const rest = withoutTomlKey(text, [key]);
+    const eol = lineEndOf(text);
+    const block = tomlTableBlock(["quota_balancer"], policy).join(eol);
+    return rest + (rest && !rest.endsWith("\n") ? eol : "") + block + eol;
+  }
   const removed = key === LEGACY_HOST_KEY ? withoutLegacyHost(text) : found.reduce((rest, { path }) => withoutTomlKey(rest, path, renamedValue(file, path)), text);
   Bun.TOML.parse(removed);
   return removed;

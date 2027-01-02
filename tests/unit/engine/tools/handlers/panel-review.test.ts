@@ -1167,7 +1167,7 @@ describe("a finding a panel reported", () => {
 
 test("balanced same-host panel commands prepare the worktree and keep live replacements", async () => {
   await featureWithWork();
-  writeSetting(store, HUMAN, "work_balancer", { enabled: true });
+  writeSetting(store, HUMAN, "quota_balancer", { enabled: true });
   const brief = planner(ASK);
   const folder = reviewWorktreePath(project, feature(), A);
   expect(brief.panel).toMatchObject({ starts: expect.arrayContaining([expect.objectContaining({ startOn: expect.objectContaining({ host: A, folder }) })]) });

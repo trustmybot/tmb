@@ -431,27 +431,27 @@ describe("settingLines", () => {
   });
 });
 
-describe("work_balancer", () => {
+describe("quota_balancer", () => {
   test("accepts optional windows, empty limits and inclusive percentages", () => {
-    const cases: NonNullable<SettingValues["work_balancer"]["limits"]>[] = [{}, { codex: {} }, { codex: { five_hour: 0, weekly: 100 }, "claude-code": { weekly: 72.5 } }];
+    const cases: NonNullable<SettingValues["quota_balancer"]["limits"]>[] = [{}, { codex: {} }, { codex: { five_hour: 0, weekly: 100 }, "claude-code": { weekly: 72.5 } }];
     for (const limits of cases) {
       const value = { enabled: true, limits };
-      expect(validateSetting("work_balancer", value)).toEqual(value);
+      expect(validateSetting("quota_balancer", value)).toEqual(value);
     }
-    expect(settingLines(readSettings(store)).some((line) => line.startsWith("work balancer"))).toBe(false);
-    writeSetting(store, HUMAN, "work_balancer", { enabled: false, limits: { codex: { weekly: 0 } } });
-    expect(settingLines(readSettings(store))).toContain("work balancer: disabled, codex weekly 0%");
+    expect(settingLines(readSettings(store)).some((line) => line.startsWith("Quota Balancer"))).toBe(false);
+    writeSetting(store, HUMAN, "quota_balancer", { enabled: false, limits: { codex: { weekly: 0 } } });
+    expect(settingLines(readSettings(store))).toContain("Quota Balancer: disabled, codex weekly 0%");
   });
 
   test("refuses malformed tables and unknown keys even when disabled", () => {
     for (const bad of [null, false, [], {}, { enabled: "false" }, { enabled: true, limit: {} }]) {
-      expect(() => validateSetting("work_balancer", bad)).toThrow("work_balancer");
+      expect(() => validateSetting("quota_balancer", bad)).toThrow("quota_balancer");
     }
     for (const limits of [null, [], "codex", { other: {} }, { antigravity: {} }, { codex: null }, { codex: [] }, { codex: { daily: 50 } }]) {
-      expect(() => validateSetting("work_balancer", { enabled: false, limits })).toThrow("work_balancer.limits");
+      expect(() => validateSetting("quota_balancer", { enabled: false, limits })).toThrow("quota_balancer.limits");
     }
     for (const weekly of [-0.1, 100.1, NaN, Infinity, "50", null, false, {}]) {
-      expect(() => validateSetting("work_balancer", { enabled: true, limits: { codex: { weekly } } })).toThrow("work_balancer.limits.codex.weekly must be a used percentage from 0 to 100");
+      expect(() => validateSetting("quota_balancer", { enabled: true, limits: { codex: { weekly } } })).toThrow("quota_balancer.limits.codex.weekly must be a used percentage from 0 to 100");
     }
   });
 });
@@ -1203,7 +1203,7 @@ describe("sync", () => {
 });
 
 
-const NO_SETTINGS = { work_balancer: null, account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
+const NO_SETTINGS = { quota_balancer: null, account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {

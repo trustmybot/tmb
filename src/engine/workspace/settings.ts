@@ -7,7 +7,7 @@ import type { Actor, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFileLacksLines, configFileText, defaultSettings, normalisedSettings, restoreConfigFile, settingsOfConfigText, writeConfigFile, readConfigRoleModels } from "./config-file.ts";
 import { createdRoles, retiredSettings, withoutRetiredRoles, withoutRetiredSettings } from "./retired-keys.ts";
-import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
+import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_BALANCER_KEY, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce, type HostRoleModels } from "./setting-types.ts";
 import { presetValues, settledSync, syncOverridden } from "./sync-preset.ts";
 import { isBranchName } from "./base-branch.ts";
@@ -16,7 +16,7 @@ import { keyShapeRefusal, NOT_REPEATED, roleHostsRefusal, roleModelsRefusal, Set
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
   const stored: Record<string, unknown> = {};
-  for (const name of [...SETTING_NAMES, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, ISSUE_SYNC_BEFORE_TABLE]) {
+  for (const name of [...SETTING_NAMES, LEGACY_BALANCER_KEY, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, ISSUE_SYNC_BEFORE_TABLE]) {
     const change = store.newestSettingChange(name, null, true);
     if (change !== null) stored[name] = JSON.parse(change.newValue!);
   }

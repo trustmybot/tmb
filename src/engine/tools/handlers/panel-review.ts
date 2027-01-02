@@ -389,14 +389,14 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
     return existsSync(folder) ? folder : folderOf(host);
   };
   const spawnName = context.spawnName === undefined ? undefined : nameSpawn(store, context.spawnName, { kind: "feature", id: feature.id, title: feature.name });
-  const { role_models: models, work_balancer } = readSettings(store);
+  const { role_models: models, quota_balancer } = readSettings(store);
   const on = (part: PanelPart, host: string, folder: (host: string) => string): PanelStart => {
     const preference = models?.[host]?.[REVIEWER];
     const needsCommand = preference !== undefined && (
       preference.billing !== undefined || preference.server !== undefined || preference.range !== undefined ||
       modelRulesOf(host).needsCommandForModel?.(preference) === true
     );
-    return host === actor.host && !work_balancer && !needsCommand
+    return host === actor.host && !quota_balancer && !needsCommand
       ? { part, host, startLine: line, ...(spawnName === undefined ? {} : { spawnName }) }
       : { part, startOn: startOnOf(host, REVIEWER, line, folder(host), ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand, preference) };
   };

@@ -54,7 +54,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Edge case 1.** The user edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)), unless it [holds a key](#no-setting-holds-a-key), which refuses the read.
 
-tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each setting stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, Repo defaults, Repos. Every setting is shown, [even when unset](#how-the-file-shows-an-unset-setting), except an unset `work_balancer`. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order, whose own `sync` comes last in it, in the same parts.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each setting stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, Repo defaults, Repos. Every setting is shown, [even when unset](#how-the-file-shows-an-unset-setting), except an unset `quota_balancer`. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order, whose own `sync` comes last in it, in the same parts.
 
 **Every key has a comment that names its values, behind the value when the whole line is at most 80 characters, else on the line above.**
 
@@ -164,10 +164,10 @@ base_branch = "main" # a branch name
 
 ### How the file shows an unset setting
 
-**Every write shows every setting except an unset `work_balancer`. An unset one is written with its default where unset and the default behave alike everywhere, else it is a commented-out line marked "not set", which still reads as unset.**
+**Every write shows every setting except an unset `quota_balancer`. An unset one is written with its default where unset and the default behave alike everywhere, else it is a commented-out line marked "not set", which still reads as unset.**
 
 - **Written with the default:** `pr_merger`, `wake_from`, `attribution`, `tmb_files`, `role_hosts`, `graph_resolution` and each key of `dashboard`. A default written into the file stays when a later version of tmb changes that default. While code-graph is not loaded, tmb does not know the default of `graph_resolution` and comments it out.
-- **Omitted:** `work_balancer` stays out of existing files until explicitly set.
+- **Omitted:** `quota_balancer` stays out of existing files until explicitly set.
 - **Commented out:** every other one, such as `# base_branch = "" # not set: a branch name`. Unset says more than an empty value there: not answered yet, follow the remote, or no list. To set one, take the `#` away and give it a value; `pr_tests` needs its command and report together, and a repo its `base_branch`.
 - **A key of `sync` left out** is commented out with the value in force, because nobody set it. Beside a named preset in the file, writing a key that the preset sets would also make it `custom`; writing any other key leaves the preset as it is.
 - **A repo's own table** shows only what the repo sets.
@@ -454,23 +454,25 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Set by:** the planner via `settings_set` only when the user asks for a role on another host, or the user by hand in `config.toml`. The map given replaces the old one; `{}` names no host
 - **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host, or the role [starts by command there too](ADAPTERS.md#a-role-that-starts-by-command-on-the-planners-own-host), the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it, which is `tmb role start` with the role, its start line and, for the reviewer, the review picked, the same command as a list in `argv`, and the `folder` to run it in. tmb then runs the host's own command, on the role's model and effort on that host, from [`role_models`](#role_models), and records what the host reports. A docs task has no worker, so its brief carries none. No brief starts a created role: `team_role_list` carries its `startOn` under the same rule, with the project's main folder as the `folder`. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand. To run one start on another host without changing `role_hosts`, pass `--host <id>` to `tmb role start`, only on the user's word: it wins over `role_hosts` for that start alone, writes no setting, and refuses any host not set up in the project.
 
-### `work_balancer`
+### `quota_balancer`
 
-- **Type:** An object for subscription launch limits with a required boolean `enabled` and optional `limits`. Only `codex` and `claude-code` can have limits.
+- **Type:** An object for Quota Balancer with a required boolean `enabled` and optional `limits`. Only `codex` and `claude-code` can have limits.
 - **Default** — Unset leaves existing launch behavior unchanged. Set `enabled` to `false` to explicitly disable balancing.
 - **Set by** — Edit the file or ask the planner to replace the whole setting through `settings_set`. Role hosts and model preferences stay unchanged.
+
+Older files and `settings_set` calls can still use `work_balancer`. Use only one name. Reading a file leaves it untouched. The next write uses `quota_balancer` and keeps the enabled flag and limits.
 
 Each threshold measures the percentage **used** in the five-hour or weekly window. Both endpoints, 0 and 100, are valid. A window left out has no configured cap. An unknown host, window or invalid percentage causes the whole setting to be refused.
 
 ```toml
-# subscription launch limits
-work_balancer.enabled = true
-work_balancer.limits.codex.five_hour = 80
-work_balancer.limits.codex.weekly = 90
-work_balancer.limits.claude-code.weekly = 85
+# Quota Balancer
+quota_balancer.enabled = true
+quota_balancer.limits.codex.five_hour = 80
+quota_balancer.limits.codex.weekly = 90
+quota_balancer.limits.claude-code.weekly = 85
 ```
 
-With balancing enabled, worker and reviewer briefs give a `tmb role start` command even on the planner’s host. The `auto` host in a brief means the command chooses at launch. It considers the hosts in `host_roles` and uses each host’s own role model, effort and range. The planner stays where it is. Existing `role_hosts` preferences for those two roles stay on disk and resume when you remove the setting. Explicit `false` restricts workers and reviewers to the planner’s host. A command that cannot identify that host among multiple planners refuses to start. With balancing off and no limits, an ordinary same-host brief can still offer a native start.
+With Quota Balancer enabled, worker and reviewer briefs give a `tmb role start` command even on the planner’s host. The `auto` host in a brief means the command chooses at launch. It considers the hosts in `host_roles` and uses each host’s own role model, effort and range. The planner stays where it is. Existing `role_hosts` preferences for those two roles stay on disk and resume when you remove the setting. Explicit `false` restricts workers and reviewers to the planner’s host. A command that cannot identify that host among multiple planners refuses to start. With balancing off and no limits, an ordinary same-host brief can still offer a native start.
 
 A configured limit blocks launches **at or above** that percentage, even with balancing off. A pinned host, panel reviewer or resumed conversation must pass the same checks and cannot move to another account to escape a cap. Created roles keep their assigned host. See [subscription launches](ADAPTERS.md#subscription-launches) for sign-in, usage sources and the limits of this check.
 
@@ -718,7 +720,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 - **Where it holds.** Every reader takes the value in force for the repo it acts on: a poll, a backfill, the listener, a change to a mirrored issue, whose post an issue, a comment or a pull request is, what the planner is told, and `tmb doctor`. A login of one repo's `account` is a stranger in a repo whose `account` does not hold it.
 - **An item with no repo in the record,** or whose repo is not in `repos`, as after a rename, goes by the workspace's values. What is sent to its remote needs [the repo that decides for that remote](#a-repos-own-sync) to allow it too, or every repo whose sync is on when tmb cannot tell which one decides.
 - **What the planner is told.** Its session start names the repos where `attribution` differs, and the news names who merges in each repo where `pr_merger` differs. A workspace whose repos do not differ reads the same text as a project of one repo.
-- **What a repo cannot set.** `host_roles`, `role_hosts`, `work_balancer`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, with one set of role models and one dashboard.
+- **What a repo cannot set.** `host_roles`, `role_hosts`, `quota_balancer`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, with one set of role models and one dashboard.
 
 ### A repo's own `sync`
 
@@ -764,6 +766,7 @@ sync.issues.direction = "pull" # pull | bidirectional
 |---|---|---|---|
 | `host` | top level | `host_roles` | `host_roles` names every host set up, where `host` named one. |
 | `graph_links` | top level, `repo_defaults`, `repos` | `graph_resolution` | the setting took the field's own term, and its values did too. |
+| `work_balancer` | top level | `quota_balancer` | Quota Balancer selects subscriptions by remaining quota. |
 | `issue_sync` | top level | `sync` | `sync` says what comes in for each kind, where `issue_sync` covered issues alone. |
 | `branching_strategy` | top level, `repo_defaults`, `repos` | nothing | the planner groups the tasks into pull requests. <!-- doc-review-ignore: retired_name --> |
 | `review_mode` | top level, `repo_defaults`, `repos` | nothing | every task is reviewed with its feature branch. |

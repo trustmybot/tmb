@@ -119,7 +119,7 @@ export class RoleCommand extends RecordCommand {
                             [--billing api] [--max-usd <amount>]
                             Run a role in its work folder, record the host's report, print its final
                             answer and exit with its exit code. A brief's startOn holds the command.
-                            With work_balancer enabled, tmb automatically selects a subscription
+                            With Quota Balancer (quota_balancer) enabled, tmb automatically selects a subscription
                             for an unpinned worker or reviewer. Explicit false restricts them to
                             the planner's host. Other starts need --host or role_hosts.
                             Panel reviews always require --review panel --host <id>.

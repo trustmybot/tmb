@@ -3,7 +3,7 @@ import { HandlerError } from "../errors.ts";
 
 type Window = { used: number; resetAt: number };
 type Observation = { source: string; observedAt: number; validUntil?: number; five_hour?: Window; weekly?: Window };
-type Limits = NonNullable<SettingValues["work_balancer"]["limits"]>;
+type Limits = NonNullable<SettingValues["quota_balancer"]["limits"]>;
 export type SubscriptionCandidate = {
   host: string;
   lastStart: string;
