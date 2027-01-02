@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { takeLock } from "../../engine/index.ts";
 import { homeFolder, isObject } from "../common/index.ts";
@@ -51,12 +51,36 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     return quota;
   }
 
+  function snapshotContents(file: string): string | undefined {
+    const entry = lstatSync(file, { throwIfNoEntry: false });
+    if (!entry) return undefined;
+    if (!entry.isFile()) throw new Error("Unsafe quota file");
+    const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = fstatSync(fd);
+      if (!info.isFile() || info.size > 4096 || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077)))) {
+        throw new Error("Unsafe quota file");
+      }
+      return readFileSync(fd, "utf8");
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  function storedQuota(contents: string): SubscriptionQuota {
+    const saved: unknown = JSON.parse(contents);
+    if (!isObject(saved) || typeof saved.account !== "string" || !/^[a-f0-9]{64}$/u.test(saved.account) ||
+        saved.source !== "claude-code statusLine" || typeof saved.observedAt !== "number") {
+      throw new Error("Invalid quota snapshot");
+    }
+    return normalize(saved, saved.account, saved.observedAt, true);
+  }
+
   async function recordSnapshot(stdin: string, env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<void> {
     const input: unknown = JSON.parse(stdin);
     if (!isObject(input)) throw new Error("Invalid status line");
     const observedAt = Date.now();
     const account = await identity(env, probe);
-    const quota = normalize(input.rate_limits, account, observedAt, false);
     const file = snapshotFile(env, true);
     const temporary = file + "." + randomUUID();
     // All recorders share this directory. Keep host I/O outside the publication lock.
@@ -68,11 +92,25 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     }
     if (!release) throw new Error("Quota file busy");
     try {
-      if (existsSync(file)) {
-        const info = lstatSync(file);
-        if (!info.isFile() || info.size > 4096) throw new Error("Unsafe quota file");
-        const previous: unknown = JSON.parse(readFileSync(file, "utf8"));
-        if (isObject(previous) && typeof previous.observedAt === "number" && previous.observedAt >= observedAt) return;
+      const quota = normalize(input.rate_limits, account, observedAt, false);
+      const contents = snapshotContents(file);
+      if (contents !== undefined) {
+        let previous: SubscriptionQuota | undefined;
+        try {
+          previous = storedQuota(contents);
+        } catch {
+          // Only invalid cache contents are replaceable. File access errors must propagate.
+        }
+        if (previous && previous.observedAt > observedAt) return;
+        if (previous?.observedAt === observedAt && previous.account === account) {
+          // Neither report is newer. Keep each higher reading with its own reset.
+          for (const key of ["five_hour", "weekly"] as const) {
+            const prior = previous[key];
+            const current = quota[key];
+            if (prior && (!current || prior.used > current.used ||
+                (prior.used === current.used && prior.resetAt > current.resetAt))) quota[key] = prior;
+          }
+        }
       }
       writeFileSync(temporary, JSON.stringify(quota), { flag: "wx", mode: 0o600 });
       renameSync(temporary, file);
@@ -83,17 +121,12 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
   }
 
   async function readSnapshot(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<SubscriptionQuota> {
-    const file = snapshotFile(env, false);
-    const info = lstatSync(file);
-    if (!info.isFile() || info.size > 4096 || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077)))) {
-      throw new Error("Unsafe quota file");
-    }
-    const saved: unknown = JSON.parse(readFileSync(file, "utf8"));
+    const contents = snapshotContents(snapshotFile(env, false));
+    if (contents === undefined) throw new Error("Missing quota snapshot");
     const account = await identity(env, probe);
-    if (!isObject(saved) || typeof saved.observedAt !== "number" || saved.account !== account) {
-      throw new Error("Account mismatch");
-    }
-    return normalize(saved, account, saved.observedAt, true);
+    const quota = storedQuota(contents);
+    if (quota.account !== account) throw new Error("Account mismatch");
+    return quota;
   }
   return { readSnapshot, recordSnapshot };
 }
