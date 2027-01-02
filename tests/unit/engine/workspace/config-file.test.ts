@@ -110,6 +110,36 @@ describe("the file is the value in force", () => {
     }
   }
 
+  test.each([
+    '"host\\U0000005Froles".claude-code = "reviewer" # keep {here}',
+    '"host\\u005Froles" = { claude-code = "reviewer" } # keep {here}',
+    '["host\\U0000005Froles"] # keep {here}\nclaude-code = "reviewer"',
+  ])("cleanup keeps both hosts with %s", (roles) => {
+    const text = 'host = "codex"\nwork_balancer.enabled=false\n' + roles + "\n";
+    writeFileSync(configFilePath(tmbDir), text);
+    const before = readSettings(store);
+    expect(before.host_roles).toEqual({ codex: "planner", "claude-code": "reviewer" });
+    expect(removeRetiredSettings(store)).toEqual(["host", "work_balancer"]);
+    const cleaned = configText();
+    expect(readSettings(store)).toEqual(before);
+    expect(cleaned).toContain("# keep {here}");
+    expect(removeRetiredSettings(store)).toEqual([]);
+    expect(configText()).toBe(cleaned);
+  });
+
+  test("cleanup preserves signed zero and comments on balancer settings", () => {
+    const text = "[work_balancer] # caps\nenabled=false\nlimits.codex.weekly=-0.0 # weekly\n";
+    writeFileSync(configFilePath(tmbDir), text);
+    const before = readSettings(store);
+    expect(before.quota_balancer?.limits?.codex?.weekly).toBe(-0);
+    expect(removeRetiredSettings(store)).toEqual(["work_balancer"]);
+    const cleaned = text.replace("work_balancer", "quota_balancer");
+    expect(configText()).toBe(cleaned);
+    expect(readSettings(store)).toEqual(before);
+    expect(removeRetiredSettings(store)).toEqual([]);
+    expect(configText()).toBe(cleaned);
+  });
+
   test("conflicting balancer names block reads and cleanup", () => {
     const text = "quota_balancer.enabled = false\nwork_balancer.enabled = true\n";
     writeFileSync(configFilePath(tmbDir), text);

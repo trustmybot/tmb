@@ -97,6 +97,35 @@ export function tomlKeyLines(text: string, { recover = false } = {}): (path: rea
   return (path) => found.get(JSON.stringify(path)) ?? null;
 }
 
+/** Rename only the first key of headers and top-level assignments, preserving the original values. */
+export function renameTomlRootKey(text: string, key: string, replacement: string): string {
+  let result = "";
+  let copied = 0;
+  scanToml(text, false, (name, from, to) => {
+    if (name !== key) return;
+    result += text.slice(copied, from) + tomlKey(replacement);
+    copied = to;
+  });
+  return result + text.slice(copied);
+}
+
+/** Add a missing string to an existing top-level table in the form used by its first declaration. */
+export function addTomlTableEntry(text: string, table: string, key: string, value: string): string {
+  const entry = scanToml(text).entries.find(({ path }) => path[0] === table);
+  const assignment = `${tomlKey(key)} = ${tomlString(value)}`;
+  if (entry?.kind === "header" || (entry?.kind === "line" && entry.path.length > 1)) {
+    const prefix = entry.kind === "header" ? "" : tomlKey(table) + ".";
+    const before = text.slice(0, entry.to);
+    const end = lineEndOf(text);
+    const line = prefix + assignment;
+    return before + (before.endsWith("\n") ? line + end : end + line) + text.slice(entry.to);
+  }
+  const start = entry?.value?.from;
+  if (start === undefined || text[start] !== "{") throw new Error(`${table} is no table: add ${key} by hand`);
+  const rest = text.slice(start + 1).trimStart();
+  return text.slice(0, start + 1) + " " + assignment + (rest.startsWith("}") ? " " : ", ") + rest;
+}
+
 /** The line end a text uses: that of its first line. */
 export const lineEndOf = (text: string): string => (/\r?\n/.exec(text)?.[0] ?? "\n");
 
@@ -173,7 +202,7 @@ export function withTomlKey(text: string, path: readonly string[], value: Exclud
 type TomlEntry = { kind: "header" | "line" | "inline"; path: string[]; table: string[]; from: number; to: number; within?: number; value?: { from: number; to: number } };
 
 /** One pass over a TOML text: the line of each path of keys, the path as JSON, the comments and, unless it recovers, the entries. */
-function scanToml(text: string, recover = false): { found: ReadonlyMap<string, number>; comments: TomlComment[]; entries: TomlEntry[] } {
+function scanToml(text: string, recover = false, onRootKey?: (key: string, from: number, to: number) => void): { found: ReadonlyMap<string, number>; comments: TomlComment[]; entries: TomlEntry[] } {
   const comments: TomlComment[] = [];
   const entries: TomlEntry[] = [];
   const found = new Map<string, number>();
@@ -233,7 +262,7 @@ function scanToml(text: string, recover = false): { found: ReadonlyMap<string, n
     at++;
     return true;
   };
-  const readKey = (): string[] => {
+  const readKey = (root = false): string[] => {
     const path: string[] = [];
     for (;;) {
       skipBlanks();
@@ -250,6 +279,7 @@ function scanToml(text: string, recover = false): { found: ReadonlyMap<string, n
         while (at < text.length && BARE_KEY_CHAR.test(text[at]!)) at++;
         path.push(text.slice(start, at));
       }
+      if (root && path.length === 1) onRootKey?.(path[0]!, start, at);
       skipBlanks();
       if (text[at] !== ".") return path;
       at++;
@@ -351,7 +381,7 @@ function scanToml(text: string, recover = false): { found: ReadonlyMap<string, n
     } else if (char === "[") {
       const closing = text[at + 1] === "[" ? "]]" : "]";
       at += closing.length;
-      const path = readKey();
+      const path = readKey(true);
       if (recover) {
         const closed = text.startsWith(closing, at);
         if (closed) at += closing.length;
@@ -389,7 +419,7 @@ function scanToml(text: string, recover = false): { found: ReadonlyMap<string, n
       }
       skipValue();
     } else {
-      const entry: TomlEntry = { kind: "line", path: [...table, ...readKey()], table, from, to: from };
+      const entry: TomlEntry = { kind: "line", path: [...table, ...readKey(table.length === 0)], table, from, to: from };
       entries.push(entry);
       record(entry.path, line);
       skipBlanks();

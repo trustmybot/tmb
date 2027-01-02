@@ -6,7 +6,7 @@ import type { Store } from "../record/index.ts";
 import { HOST_BILLING_KEY, ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, BALANCER_CONFLICT, LEGACY_BALANCER_KEY, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, resolutionRenamed } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES, type Settings } from "./setting-types.ts";
 import { keyShapeRefusal, SettingError, validateSetting } from "./setting-validation.ts";
-import { lineEndOf, tomlAt, tomlKey, tomlKeyLines, tomlTableBlock, type TomlTable, withoutTomlKey } from "./toml.ts";
+import { addTomlTableEntry, renameTomlRootKey, tomlAt, tomlKey, type TomlTable, withoutTomlKey } from "./toml.ts";
 
 /** Where a retired key may sit: at the top of the file, or in the repo defaults, each repo's table, the role models or the role hosts. */
 export type RetiredPlace = "top level" | typeof REPO_DEFAULTS_KEY | "repos" | "role_models" | "role_hosts";
@@ -114,24 +114,21 @@ function renamedValue(file: Record<string, unknown>, path: readonly string[]): T
  * The file's text without the retired `host` key. Its value goes into host_roles, as a host in the
  * planner's role, unless host_roles names it. Throws Error when host_roles is no table.
  */
-function withoutLegacyHost(text: string): string {
-  const file = Bun.TOML.parse(text) as Record<string, unknown>;
+function withoutLegacyHost(text: string, file: Record<string, unknown>): string {
   const host = typeof file[LEGACY_HOST_KEY] === "string" ? file[LEGACY_HOST_KEY].trim() : "";
   const roles = file.host_roles;
   if (host === "" || tomlAt(roles, [host]) !== undefined) return withoutTomlKey(text, [LEGACY_HOST_KEY]);
-  if (roles === undefined) return withoutTomlKey(text, [LEGACY_HOST_KEY], { host_roles: { [host]: DEFAULT_HOST_ROLE } });
-  const removed = withoutTomlKey(text, [LEGACY_HOST_KEY]);
-  const lines = removed.split("\n");
-  const at = tomlKeyLines(removed)(["host_roles"])!;
-  const line = lines[at - 1]!;
-  const bare = line.replace(/\r$/, "");
-  const withNext = (next: string): string => `${bare}${lineEndOf(text)}${next}${line.slice(bare.length)}`;
-  const role = `${tomlKey(host)} = ${JSON.stringify(DEFAULT_HOST_ROLE)}`;
-  if (line.trimStart().startsWith("[")) lines[at - 1] = withNext(role);
-  else if (/^\s*["']?host_roles["']?\s*\./.test(line)) lines[at - 1] = withNext(`host_roles.${role}`);
-  else if (isTable(roles)) lines[at - 1] = line.replace(/\{\s*(\}?)/, (_, empty: string) => `{ ${role}${empty === "" ? ", " : " }"}`);
-  else throw new Error(`host_roles is no table: set ${host} in it by hand, then remove ${LEGACY_HOST_KEY}`);
-  return lines.join("\n");
+  if (roles !== undefined && !isTable(roles)) throw new Error(`host_roles is no table: set ${host} in it by hand, then remove ${LEGACY_HOST_KEY}`);
+  const host_roles = { ...roles, [host]: DEFAULT_HOST_ROLE };
+  const migrated = roles === undefined
+    ? withoutTomlKey(text, [LEGACY_HOST_KEY], { host_roles: { [host]: DEFAULT_HOST_ROLE } })
+    : withoutTomlKey(addTomlTableEntry(text, "host_roles", host, DEFAULT_HOST_ROLE), [LEGACY_HOST_KEY]);
+  const expected: Record<string, unknown> = { ...file, host_roles };
+  delete expected[LEGACY_HOST_KEY];
+  if (!Bun.deepEquals(Bun.TOML.parse(migrated), expected, true)) {
+    throw new SettingError(`Cannot preserve settings while migrating host. Set ${host} in host_roles by hand.`, [LEGACY_HOST_KEY]);
+  }
+  return migrated;
 }
 
 /**
@@ -149,11 +146,7 @@ export function removeRetiredKey(text: string, key: string, created: CreatedRole
   if (key === LEGACY_BALANCER_KEY) {
     if (Object.hasOwn(file, "quota_balancer")) throw new SettingError(BALANCER_CONFLICT, [key]);
     const policy = validateSetting("quota_balancer", file[key]);
-    // A table header may follow another table, where a dotted replacement would belong to that table.
-    const rest = withoutTomlKey(text, [key]);
-    const eol = lineEndOf(text);
-    const block = tomlTableBlock(["quota_balancer"], policy).join(eol);
-    const migrated = rest + (rest && !rest.endsWith("\n") ? eol : "") + block + eol;
+    const migrated = renameTomlRootKey(text, key, "quota_balancer");
     const expected: Record<string, unknown> = { ...file, quota_balancer: policy };
     delete expected[key];
     if (!Bun.deepEquals(Bun.TOML.parse(migrated), expected, true)) {
@@ -161,7 +154,7 @@ export function removeRetiredKey(text: string, key: string, created: CreatedRole
     }
     return migrated;
   }
-  const removed = key === LEGACY_HOST_KEY ? withoutLegacyHost(text) : found.reduce((rest, { path }) => withoutTomlKey(rest, path, renamedValue(file, path)), text);
+  const removed = key === LEGACY_HOST_KEY ? withoutLegacyHost(text, file) : found.reduce((rest, { path }) => withoutTomlKey(rest, path, renamedValue(file, path)), text);
   Bun.TOML.parse(removed);
   return removed;
 }
