@@ -523,10 +523,13 @@ function newestClean(suite: TestSuite, folder: string, earlier: () => readonly s
 /** A clean result as the kept outcomes hold it: the command as it ran, how many tests passed at the tip, those that fail there and on the base, and those that fail there and were skipped on the base. `noTest` when the report at the tip held no test, `baseNotRun` when the tip's run was clean on its own, so the base's was not needed. `buildsOn` is the earlier clean result the run started from, null when it started from the base. `flaky`, when a retry ran, holds the tests that failed first and passed then, which `passed` counts. */
 export type CleanResult = { command: string; buildsOn: BuildsOn | null; passed: number; noTest: boolean; baseNotRun: boolean; failingOnBoth: string[]; skippedOnBase: string[]; flaky?: string[] };
 
-export function acceptedPrTestFile(folder: string, feature: string, tip: string, base: string, strategy: string, suite: TestSuite): string {
+/** The file under `kind` for one suite of a feature's review at `tip` against `base`: another tip, base, command, report or retry has another. */
+function reviewSuiteFile(kind: "accepted" | "refused", folder: string, feature: string, tip: string, base: string, strategy: string, suite: TestSuite): string {
   const key = createHash("sha256").update(JSON.stringify([feature, tip, base, strategy, suite.command, suite.report, retryKey(suite)])).digest("hex");
-  return path.join(outcomesFolder(folder), "accepted", `${key}.json`);
+  return path.join(outcomesFolder(folder), kind, `${key}.json`);
 }
+
+export const acceptedPrTestFile = (folder: string, feature: string, tip: string, base: string, strategy: string, suite: TestSuite): string => reviewSuiteFile("accepted", folder, feature, tip, base, strategy, suite);
 
 export function acceptedPrTestResult(file: string): CleanResult | null {
   try {
@@ -538,6 +541,27 @@ export function acceptedPrTestResult(file: string): CleanResult | null {
 }
 
 export const keepAcceptedPrTestResult = (file: string, result: CleanResult): void => writeWhole(file, result);
+
+/** Why a suite's newest comparison refused, and when: the tests that failed, those missing from the tip's report, or the `problem` that left nothing to compare. */
+export type PrTestRefusal = { at: string; failed?: string[]; missing?: string[]; problem?: string };
+
+/** Where that reason is kept, beside the accepted results. Only the brief reads it: no gate does. */
+export const refusedPrTestFile = (folder: string, feature: string, tip: string, base: string, strategy: string, suite: TestSuite): string => reviewSuiteFile("refused", folder, feature, tip, base, strategy, suite);
+
+export const keepPrTestRefusal = (file: string, refusal: PrTestRefusal): void => writeWhole(file, refusal);
+
+export const dropPrTestRefusal = (file: string): void => rmSync(file, { force: true });
+
+/** The reason kept at `file`, or null when none is kept or it is unreadable. */
+export function keptPrTestRefusal(file: string): PrTestRefusal | null {
+  try {
+    const kept = JSON.parse(readFileSync(file, "utf8")) as PrTestRefusal | null;
+    const areNames = (names: unknown) => names === undefined || Array.isArray(names);
+    return kept !== null && typeof kept.at === "string" && areNames(kept.failed) && areNames(kept.missing) && (kept.problem === undefined || typeof kept.problem === "string") ? kept : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Read the exact unscoped reports for a historical summary in the brief. Only accepted receipts can open a review. */
 export function keptHistoricalPrTestResult(suite: TestSuite, tip: string, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): { result: CleanResult; retryUnknown: boolean } | null {

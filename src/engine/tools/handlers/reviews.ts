@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
-import { acceptedPrTestFile, acceptedPrTestResult, type CleanResult, comparePrTests, keepAcceptedPrTestResult, keptCleanResult, PR_TESTS_TIMEOUT_MS, type PrTestRunContext, prTestRunContexts, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
+import { acceptedPrTestFile, acceptedPrTestResult, type CleanResult, comparePrTests, dropPrTestRefusal, keepAcceptedPrTestResult, keepPrTestRefusal, keptCleanResult, PR_TESTS_TIMEOUT_MS, type PrTestRefusal, type PrTestRunContext, prTestRunContexts, refusedPrTestFile, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Panel, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, type LocalMerge, PANEL_REVIEW, type AskedReview } from "./common.ts";
@@ -49,7 +49,7 @@ import { validateInput } from "../input.ts";
 import { graphFault, readSettings, repoOfRow, sharedFoldersOf, type TestSuite } from "../../workspace/index.ts";
 import { PANEL_REPORT, panelAt, PLANNER_ROLE } from "../../record/index.ts";
 
-/** What `write` returns, or null when it fails. For the times of a test run alone: a record that is locked must not cost the run itself. */
+/** What `write` returns, or null when it fails. For the times of a test run and the reason it refused alone: a record that is locked, or a file that cannot be written, must not cost the run or its refusal. */
 function writtenOrNull<T>(write: () => T): T | null {
   try {
     return write();
@@ -472,6 +472,7 @@ export class FeatureReviewService {
     const file = acceptedPrTestFile(this.store.folder, feature.id, tip, base, suite.strategy, suite);
     keepAcceptedPrTestResult(file, result);
     this.acceptedTests.set(file, result);
+    writtenOrNull(() => dropPrTestRefusal(refusedPrTestFile(this.store.folder, feature.id, tip, base, suite.strategy, suite)));
   }
 
   /** Runs one suite at the tip, compares it with the base where that run is not clean on its own, and refuses the call when a test regressed. */
@@ -517,33 +518,40 @@ export class FeatureReviewService {
         removeDetachedWorktree(dir, worktree, shared);
       }
     };
+    const refusedFile = refusedPrTestFile(this.store.folder, feature.id, tip, base, suite.strategy, suite);
+    /** The refusal, with its reason kept for a planner whose call timed out before it read this one. */
+    const refused = (why: Omit<PrTestRefusal, "at">, message: string): HandlerError => {
+      writtenOrNull(() => keepPrTestRefusal(refusedFile, { at: new Date().toISOString(), ...why }));
+      return new HandlerError("refused", message);
+    };
+    writtenOrNull(() => dropPrTestRefusal(refusedFile));
     const evidence: { clean?: CleanResult } = {};
     const compared = await comparePrTests(suite, tip, base, this.store.folder, runAt, pathsAt(dir, tip), limitMs, () => commitsBefore(dir, tip, base), pathsAt(dir, base), context, (clean) => { evidence.clean = clean; });
     if (!context.allowsChange && !("problem" in compared) && inputsChanged()) {
-      throw new HandlerError("refused", `${refusal.notDone}: ${changed}. Run the review tests again.`);
+      throw refused({ problem: changed }, `${refusal.notDone}: ${changed}. Run the review tests again.`);
     }
     if ("problem" in compared) {
-      throw new HandlerError(
-        "refused",
+      throw refused(
+        { problem: `at ${compared.commit} ${compared.problem}` },
         `${refusal.notDone}: tmb cannot compare the tests of ${feature.name}${which}, since at ${compared.commit} ${compared.problem}\nThe planner fixes it in a task on ${feature.name}, or asks the user when the ${setting} command or report is what is wrong.`,
       );
     }
     if (compared.regressions.length > 0) {
       const count = compared.regressions.length;
-      throw new HandlerError(
-        "refused",
+      throw refused(
+        { failed: compared.regressions, ...(compared.missing.length > 0 && { missing: compared.missing }) },
         `${refusal.notDone}: ${count} test${count === 1 ? "" : "s"} fail${count === 1 ? "s" : ""} on the tip ${tip} of ${feature.name} and passed on its base ${feature.baseBranch} at ${base}, or did not exist there${which}: ${regressionsText(compared.regressions)}.${compared.retried ? FAILED_TWICE : ""} ${TRY_FLAKY} The planner fixes them in a task on ${feature.name}.`,
       );
     }
     if (compared.missing.length > 0) {
       const count = compared.missing.length;
-      throw new HandlerError(
-        "refused",
+      throw refused(
+        { missing: compared.missing },
         `${refusal.notDone}: ${count} test${count === 1 ? " is" : "s are"} missing from the tip ${tip}'s report though ${count === 1 ? "it" : "they"} passed on the base ${feature.baseBranch} at ${base} and the file still exists on the tip (a test file that crashes on load drops its tests from the report)${which}: ${regressionsText(compared.missing)}. ${TRY_FLAKY} The planner fixes them in a task on ${feature.name}; the user can unset ${setting} to get past this gate.`,
       );
     }
     if (evidence.clean === undefined) {
-      throw new HandlerError("refused", `${refusal.notDone}: the tests of ${feature.name}${which} have no clean result at ${tip}. Run the review tests again.`);
+      throw refused({ problem: "the tests gave no clean result" }, `${refusal.notDone}: the tests of ${feature.name}${which} have no clean result at ${tip}. Run the review tests again.`);
     }
     this.acceptSuite(suite, feature, tip, base, evidence.clean);
   }

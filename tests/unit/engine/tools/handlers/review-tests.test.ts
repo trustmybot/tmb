@@ -3,7 +3,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { acceptedPrTestFile, comparePrTests, keepAcceptedPrTestResult, keepOutcomes } from "../../../../../src/engine/gates/pr-tests.ts";
+import { acceptedPrTestFile, comparePrTests, keepAcceptedPrTestResult, keepOutcomes, keepPrTestRefusal, refusedPrTestFile } from "../../../../../src/engine/gates/pr-tests.ts";
 import type { Feature } from "../../../../../src/engine/record/index.ts";
 import { reviewTestsAt } from "../../../../../src/engine/tools/handlers/review-tests.ts";
 import { openRecord } from "../../../../lib/record.ts";
@@ -137,6 +137,37 @@ test("a legacy flaky report shows unknown retry settings and cannot satisfy revi
     expect(accepted.tests.results[0]?.flaky).toBeUndefined();
     expect(accepted.tests.means).not.toContain("historical");
     expect(accepted.tests.means).not.toContain("Retry settings are unknown");
+  } finally {
+    close();
+  }
+});
+
+test("a refusal names up to 20 tests of each kind, cut to length, only at its own tip, base and suite, and never beside an accepted result", () => {
+  const { store, dir, set, close } = openRecord();
+  try {
+    const suite = { command: "run the suite", report: "out.xml" };
+    const feature = { id: "feature", repo: null, name: "feat/x", baseBranch: "main" } as Partial<Feature> as Feature;
+    set("pr_tests", suite);
+    const reviewAt = (tip = "tip", base = "base") => reviewTestsAt(store, dir, feature, "standard", tip, base);
+    const failed = Array.from({ length: 23 }, (_, index) => `t${index} ${index === 0 ? "x".repeat(500) : ""}`);
+    const missing = Array.from({ length: 21 }, (_, index) => `m${index}`);
+    const at = "2027-01-01T00:00:00.000Z";
+    keepPrTestRefusal(refusedPrTestFile(store.folder, feature.id, "tip", "base", "standard", suite), { at, failed, missing });
+    const { open, tests } = reviewAt();
+    expect(open).toBe(false);
+    expect(tests.refused).toEqual([{ strategy: "standard", at, failed: [`${failed[0]!.slice(0, 199)}…`, ...failed.slice(1, 20)], failedLeftOut: 3, missing: missing.slice(0, 20), missingLeftOut: 1 }]);
+    expect(tests.noCleanResult).toEqual(["standard"]);
+
+    for (const other of [reviewAt("new tip"), reviewAt("tip", "another base")]) expect(other.tests).not.toHaveProperty("refused");
+    for (const other of [{ ...suite, command: "another command" }, { ...suite, report: "other.xml" }, { ...suite, retry: "retry {files}" }]) {
+      set("pr_tests", other);
+      expect(reviewAt().tests).not.toHaveProperty("refused");
+    }
+    set("pr_tests", suite);
+    expect(reviewAt().tests.refused).toHaveLength(1);
+
+    keepAcceptedPrTestResult(acceptedPrTestFile(store.folder, feature.id, "tip", "base", "standard", suite), { command: suite.command, passed: 2, buildsOn: null, noTest: false, baseNotRun: true, failingOnBoth: [], skippedOnBase: [] });
+    expect(reviewAt().tests).not.toHaveProperty("refused");
   } finally {
     close();
   }
