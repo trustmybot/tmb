@@ -147,7 +147,7 @@ flowchart TD
 
 ### How long a review took
 
-**`feature_brief` says in `took` how long the branch's newest review took, in whole minutes, and which part took it.** `feature_review` answers a verdict with the same `took`. It is worked out from [the record](../architecture/TRAJECTORY.md#2-a-start-and-an-end-are-two-events) on each read. It tells, and refuses nothing. A review is open while the tip is not the commit of the last verdict or waiver, no task is left open, and the tip holds a commit the base branch lacks; when git cannot tell, as with the base branch gone, it counts as holding one. So a merged branch that is started again keeps the `took` of its last verdict until it has new work.
+**`feature_brief` says in `took` how long the branch's newest review took, in whole minutes, and which part took it.** `feature_review` answers a verdict with the same `took`. A reviewer's own brief leaves it out: it is for whoever steers the review, and a reviewer could take its note on a run with no recorded end to mean that its own run is over. It is worked out from [the record](../architecture/TRAJECTORY.md#2-a-start-and-an-end-are-two-events) on each read. It tells, and refuses nothing. A review is open while the tip is not the commit of the last verdict or waiver, no task is left open, and the tip holds a commit the base branch lacks; when git cannot tell, as with the base branch gone, it counts as holding one. So a merged branch that is started again keeps the `took` of its last verdict until it has new work.
 
 | Field | Holds |
 |---|---|
@@ -162,7 +162,7 @@ flowchart TD
 - **Edge case: a run with no recorded end.** While the review is open, it counts as going until its time limit, or until the same suite starts again at that commit. After that it died at a time nobody knows: it counts in `runs`, its time does not count in `tests`, and `note` says so.
 - **Edge case: a reviewer with no recorded end.** While the review is open, the one of these that started or was resumed last counts up to now, and `note` says that it counts as still going. The time of any other, and of each once the review has its verdict, counts up to its last sign of life in the record: its last event, gate decision or review. A stretch with no end before the reviewer was resumed counts up to the last event before that. When that is before the review's end, `note` says so.
 - **Edge case: a run that was not recorded.** A review may be from before tmb recorded the runs, or a run's start could not be saved. When the tip's results are kept and no recorded run can have given them, `took` holds `total` alone, and `note` says that not all its test runs were recorded.
-- **A panel.** The report or the answer of a panel's reviewer is no verdict, so neither it nor that reviewer's brief carries `took`. The planner's brief and ruling do.
+- **A panel.** The report or the answer of a panel's reviewer is no verdict, so it carries no `took`. The planner's brief and ruling do.
 
 ### When the base moved
 

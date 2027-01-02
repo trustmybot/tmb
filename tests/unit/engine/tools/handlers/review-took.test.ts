@@ -287,6 +287,34 @@ describe("a review through its opening and its verdict", () => {
     return store.findFeature(FEATURE)!.id;
   };
 
+  const STILL_GOING = "the reviewer's newest run has no recorded end, so it counts as still going, up to now";
+
+  test("a reviewer at work reads nothing in its brief on its own run's end, and the planner reads took with its note", async () => {
+    commitFile(project, "results.xml", report("passed"));
+    const id = await finishedBranch("cp results.xml out.xml");
+    await brief(PLANNER, { review: "standard" });
+    store.appendRun(REVIEWER, { role: "reviewer", host: "host-a", featureId: id });
+
+    const own = await brief(REVIEWER);
+    expect(own.checklist).not.toBeEmpty();
+    expect(own).not.toHaveProperty("took");
+    expect(JSON.stringify(own)).not.toContain("no recorded end");
+    expect((await brief(PLANNER)).took).toEqual({ total: 0, tests: 0, runs: 1, reviewer: 0, other: 0, note: STILL_GOING });
+  });
+
+  test("a question is left out of the brief of the reviewer whose open run asked it, and shown once that run ended", async () => {
+    commitFile(project, "results.xml", report("passed"));
+    const id = await finishedBranch("cp results.xml out.xml");
+    await brief(PLANNER, { review: "standard" });
+    const runId = store.appendRun(REVIEWER, { role: "reviewer", host: "host-a", featureId: id });
+    const asked = store.questions.ask(REVIEWER, { runId, question: "A or B?" });
+
+    expect(await brief(REVIEWER)).not.toHaveProperty("question");
+    expect((await brief(PLANNER)).question).toMatchObject({ id: asked.id, next: expect.stringContaining("its run ended") });
+    store.endRun(REVIEWER, runId, { outcome: "finished" });
+    expect((await brief(REVIEWER)).question).toMatchObject({ id: asked.id });
+  });
+
   /** Holds the record's write lock from a second connection each time the store writes `name`, past a short busy timeout. */
   const lockDuring = (name: "startSuiteRun" | "endSuiteRun") => {
     store["db"].run("PRAGMA busy_timeout = 20");

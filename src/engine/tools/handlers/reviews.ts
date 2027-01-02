@@ -171,11 +171,15 @@ export class FeatureReviewService {
     const named = change === undefined ? recorded : { ...recorded, panel: change };
     // The hosts of a panel review do not see each other's work, so a reviewer sees its own host's question alone.
     const asker = actor.kind === "agent" && actor.role === "reviewer" ? actor.host : undefined;
+    const { question } = briefQuestion(store, { featureId: named.id }, this.context.tmbCommand, asker);
+    // A reviewer reads nothing on its own run's end, which it could take to mean that its run is over: neither how long the
+    // review took, nor the question its open run asked, whose text says that the run ended.
+    const isOwnQuestion = asker !== undefined && question !== undefined && store.getRun(question.runId)?.endedAt === null;
     const facts = featureBriefOf(store, this.context.projectDir, named, reading, true);
     const docsOnly = docsOnlyAt(store, featureRepo, named, facts.tip, reading) ? { docsOnly: true as const, docsOnlyMeans: DOCS_ONLY_MEANS } : {};
     const issueIds = store.listFeatureTasks(named.id).filter(({ state }) => state !== ABANDONED).map(({ issueId }) => issueId);
     const lacksBase = facts.base !== null && !facts.holdsBase && takesReview(named) ? this.lacksBaseOf(featureRepo, named, facts.tip, reading) : {};
-    const brief = { ...facts, ...lacksBase, ...docsOnly, ...this.tookOf(named, facts.tip, reading), ...openEditsEntry(store, issueIds), ...briefQuestion(store, { featureId: named.id }, this.context.tmbCommand, asker) };
+    const brief = { ...facts, ...lacksBase, ...docsOnly, ...(asker === undefined ? this.tookOf(named, facts.tip, reading) : {}), ...openEditsEntry(store, issueIds), ...(question === undefined || isOwnQuestion ? {} : { question }) };
     const opening = asked.review !== undefined && opensReviews(actor) && takesReview(named) && blockedBy === undefined;
     // A reviewer opens nothing, so what it asks for counts for no tests: its brief goes by the recorded strategy.
     const strategy = asked.review !== undefined && opensReviews(actor) ? stricterReview(asked.review, brief.review.value) : brief.review.value;
@@ -224,7 +228,7 @@ export class FeatureReviewService {
     return { ...brief, ...checksOf(store, found, brief.tip), ...(takesReview(found) ? { tests } : {}), ...start, ...spawnHelp, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
   }
 
-  /** The `took` of the branch's newest review, for the brief and for the verdict's answer. */
+  /** The `took` of the branch's newest review, for the brief of anyone but a reviewer and for the verdict's answer. */
   private tookOf(feature: Feature, tip: string, reading?: BranchReading): Pick<FeatureBrief, "took"> {
     const isAhead = () => holdsOwnCommit(this.store, featureDir(this.store, this.context.projectDir, feature), feature, tip, reading);
     const took = reviewTookOf(this.store, feature, tip, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, isAhead);
@@ -260,9 +264,9 @@ export class FeatureReviewService {
       return { ...sharedFor(ruling ? "checklist" : "range"), panel: status, checklist: ruling ? numbered(rulingItemsOf(state)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
     }
     const part = partOf(state, actor.host);
-    // An earlier verdict names what the hosts of its panel found, so a panel reviewer's brief holds none, nor whether one covers the tip, nor how long one took.
+    // An earlier verdict names what the hosts of its panel found, so a panel reviewer's brief holds none, nor whether one covers the tip.
     const waived = brief.coveredBy === "waiver";
-    const apart: Partial<FeatureBrief> = { reviews: [], covered: waived, coveredBy: waived ? "waiver" : null, took: undefined };
+    const apart: Partial<FeatureBrief> = { reviews: [], covered: waived, coveredBy: waived ? "waiver" : null };
     if (!open) return { ...sharedFor("range"), ...apart, ...NOTHING_TO_REVIEW };
     const review = openReviewWorktree(store, context.projectDir, found, brief.tip, actor.host);
     if (isReviewerHost(store, actor.host)) {

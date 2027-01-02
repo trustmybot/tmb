@@ -173,7 +173,7 @@ export type FeatureBrief = {
   covered: boolean;
   coveredBy: "review" | "waiver" | null;
   prUrl: string | null;
-  /** How long the newest review took and where the time went; absent before the branch has one, and in the brief of a panel's reviewer. */
+  /** How long the newest review took and where the time went; absent before the branch has one, and in a reviewer's brief. */
   took?: ReviewTook;
   /** Why no review of this branch can start: its repo's code graph cannot be built. Absent otherwise. */
   blockedBy?: string;
