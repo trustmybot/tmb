@@ -84,7 +84,8 @@ export function overText(over: QuestionOver): string {
     case "reviewed":
       return `its feature branch ${over.feature} was judged after it was asked, so nothing waits for an answer; read the verdict in feature_brief, and open a new review there when the answer changes it`;
     case "replaced":
-      return `the newer run ${over.runId} took its work over, so its conversation does not go on; wait for that run, whose brief shows an answered question`;
+      // The newer run reads this in its own brief too, so it must hold for that reader: never an order to wait.
+      return `the newer run ${over.runId} took its work over and goes on with that work, and with this question's answer when it has one; only others wait for run ${over.runId}`;
   }
 }
 

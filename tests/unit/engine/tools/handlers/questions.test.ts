@@ -26,6 +26,8 @@ const HOST = "host-resumes";
 const PLAIN = "host-plain";
 const PAID: StartOptions = { model: "m1", effort: "low", billing: "api", maxUsd: 2 };
 const TMB = ["/opt/my tmb"];
+/** What a question says once the run `newer` took its work over, to that run and to anyone else. */
+const TAKEN_OVER = (newer: string) => `the newer run ${newer} took its work over and goes on with that work, and with this question's answer when it has one; only others wait for run ${newer}`;
 let held: Set<string>;
 for (const host of [HOST, PLAIN]) registerRoleCommand(host, (role, prompt) => ({ argv: ["run", role.name, prompt] }));
 registerResume(HOST, {
@@ -139,7 +141,7 @@ describe("question_answer", () => {
 
     const replaced = waiting();
     const newer = started({ taskId: replaced.task.id }, { session: "s3" }).run;
-    unchanged(() => answers(replaced.id), `the newer run ${newer} took its work over`, "wait for that run");
+    unchanged(() => answers(replaced.id), `question ${replaced.id} takes no answer: ${TAKEN_OVER(newer)}`);
 
     const featureId = store.findFeature(FEATURE)!.id;
     const review = started({ featureId }, { role: "reviewer", session: "s4" });
@@ -276,6 +278,23 @@ describe("a question that waits", () => {
     started({ taskId: task.id }, { session: "s2" });
     expect(taskBrief(store, PLANNER, { id: task.id }, ctx()).question).toMatchObject({ id, answer: "A" });
   });
+
+  for (const role of ["worker", "reviewer"] as const) {
+    test(`tells the ${role} that took the work over to go on with the answer, never to wait for its own run, and the planner the same`, async () => {
+      const taskId = openTask().id;
+      const target = role === "worker" ? { taskId } : { featureId: store.findFeature(FEATURE)!.id };
+      const { actor, run } = started(target, { role });
+      const { id } = asks(actor);
+      ends(actor, run);
+      answers(id);
+      const newer = started(target, { role, session: "s2" });
+      const read = async (reader: Actor) =>
+        role === "worker" ? taskBrief(store, reader, { id: taskId }, ctx()).question : ((await OPERATIONS.feature_brief.run(store, reader, { feature: FEATURE }, ctx())) as FeatureBrief).question;
+      const own = await read(newer.actor);
+      expect(own).toMatchObject({ id, answer: "A", next: TAKEN_OVER(newer.run) });
+      expect(await read(PLANNER)).toEqual(own!);
+    });
+  }
 
   test("of one host of a panel review is not dropped for another host's run there", () => {
     const featureId = store.findFeature(FEATURE)!.id;
