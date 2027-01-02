@@ -172,7 +172,7 @@ for (const live of ["weekly", "five_hour"] as const) {
     const { account } = await source.readSnapshot(env, async () => auth);
     setSystemTime(new Date(reset - 1));
     const quota = source.recheckSnapshot(env, account);
-    expect(quota[live]).toEqual({ used: 80, resetAt: reset + 600_000 });
+    expect(quota[live]).toEqual({ used: 80, resetAt: reset + 600_000, scoringResetAt: reset });
     expect(quota.observedAt).toBe(reset - 10_000);
     expect(quota.validUntil).toBe(reset);
     setSystemTime(new Date(reset));
@@ -237,6 +237,8 @@ for (const live of ["weekly", "five_hour"] as const) {
         const quota = await source.readSnapshot(env, async () => auth);
         expect(quota[live]?.used).toBe(changedReset ? 99 : 90);
         expect(quota[live]?.resetAt).toBe(resets * 1000);
+        expect(quota[live]?.scoringResetAt).toBe(changedReset ? (resets + 1) * 1000 : undefined);
+        expect(quota[sibling]?.scoringResetAt).toBe((resets + 2) * 1000);
         expect(quota[sibling]?.used).toBe(98);
         expect(quota.observedAt).toBe(now + 10);
         setSystemTime(new Date(now + 30));
@@ -298,7 +300,7 @@ test("tied reports preserve a missing window and the higher reading across chang
   await source.recordSnapshot(status, env, async () => auth);
   const quota = await source.readSnapshot(env, async () => auth);
   expect(quota.five_hour?.used).toBe(0);
-  expect(quota.weekly).toEqual({ used: 95, resetAt: (resets + 1) * 1000 });
+  expect(quota.weekly).toEqual({ used: 95, resetAt: (resets + 1) * 1000, scoringResetAt: (resets + 7200) * 1000 });
   const other = async () => ({ ...auth, orgId: "other" });
   await source.recordSnapshot(status, env, other);
   expect((await source.readSnapshot(env, other)).weekly?.used).toBe(42.5);
@@ -420,4 +422,12 @@ test("the synchronous recheck sees new usage and refuses a changed account", asy
   expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
   await source.recordSnapshot(status, env, async () => ({ ...auth, orgId: "another" }));
   expect(reading.recheck?.()).toHaveProperty("reason");
+});
+
+test("Codex uses each live reset even when usage is unchanged", async () => {
+  setSystemTime(new Date((resets - 600) * 1000));
+  for (const resetsAt of [resets, resets - 300, resets + 600]) {
+    env.LIMITS = JSON.stringify({ primary: { ...limits.primary, usedPercent: 50, resetsAt } });
+    expect(await readSubscriptionQuota("codex", env)).toMatchObject({ weekly: { used: 50, resetAt: resetsAt * 1000 } });
+  }
 });

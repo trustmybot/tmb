@@ -1,7 +1,7 @@
 import type { SettingValues } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 
-type Window = { used: number; resetAt: number };
+type Window = { used: number; resetAt: number; scoringResetAt?: number };
 type Observation = { source: string; observedAt: number; validUntil?: number; five_hour?: Window; weekly?: Window };
 type Limits = NonNullable<SettingValues["quota_balancer"]["limits"]>;
 export type SubscriptionCandidate = {
@@ -36,14 +36,15 @@ export function subscriptionRoute(candidates: SubscriptionCandidate[], limits: L
       const window = quota[key];
       const cap = limits[host]?.[key];
       if (!window && cap === undefined) continue;
-      if (!window || !Number.isFinite(window.used) || window.used < 0 || window.used > 100 ||
+      const reset = window?.scoringResetAt ?? window?.resetAt;
+      if (!window || reset === undefined || !Number.isSafeInteger(reset) || reset <= now || reset > 8.64e15 || !Number.isFinite(window.used) || window.used < 0 || window.used > 100 ||
           !Number.isSafeInteger(window.resetAt) || window.resetAt <= now || window.resetAt > 8.64e15) {
         details.push(`${key} missing, invalid or expired`);
         rate = -Infinity;
         continue;
       }
       const available = (cap ?? 100) - window.used;
-      rate = Math.min(rate, available * 3_600_000 / (window.resetAt - now));
+      rate = Math.min(rate, available * 3_600_000 / (reset - now));
       if (available <= 0) next = Math.min(next, window.resetAt);
       details.push(`${key} ${window.used}% used of ${cap ?? 100}%, resets ${time(window.resetAt)}`);
     }
