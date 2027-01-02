@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { probeSubscriptionQuota, readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
 import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
-import { takeLock } from "../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -309,10 +308,11 @@ for (const sameTotal of [false, true]) {
 
     const folder = path.join(home, ".tmb-quota");
     mkdirSync(folder, { mode: 0o700 });
-    const release = takeLock(path.join(folder, "claude-code.json.lock"))!;
+    const lock = path.join(folder, "claude-code.json.lock");
+    writeFileSync(lock, String(process.pid));
     setSystemTime(new Date(now));
     const earlier = record(JSON.stringify(initial));
-    release();
+    rmSync(lock);
 
     setSystemTime(new Date(now + 10));
     const gate = Promise.withResolvers<typeof auth>();
