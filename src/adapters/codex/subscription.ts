@@ -6,7 +6,7 @@ import { API_KEY, HOST_COMMAND, HOST_ID } from "./host.ts";
 
 export { HOST_ID };
 
-const plans = new Set(["plus", "pro", "prolite", "go", "team", "business", "enterprise", "edu"]);
+const plans = new Set(["plus", "pro", "prolite", "go", "team", "business", "self_serve_business_prolite", "enterprise", "edu"]);
 
 export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<SubscriptionQuota> {
   const overrides = [API_KEY.variable, API_KEY.vendorVariable, "CODEX_API_KEY", "OPENAI_BASE_URL",
@@ -22,8 +22,17 @@ export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe)
     let expected = 1;
     send({ id: expected, method: "initialize", params: { clientInfo: { name: "tmb", version } } });
     return (message) => {
-      if (!isObject(message) || message.method === "account/updated") throw new Error("Account uncertain");
-      if (message.id === undefined && typeof message.method === "string") return;
+      if (!isObject(message)) throw new Error("Account uncertain");
+      if ("method" in message) {
+        const { params } = message;
+        if (expected === 1 || message.method !== "account/updated" || Object.keys(message).length !== 2 ||
+            !isObject(params) || Object.keys(params).length !== 3 || params.reason !== "workspaceRoutingReady" ||
+            params.authMode !== "chatgpt" || typeof params.planType !== "string" || !plans.has(params.planType) ||
+            (plan !== undefined && plan !== params.planType)) throw new Error("Account uncertain");
+        // Either readiness or account/read can establish the plan first. Only account/read binds the identity.
+        plan = params.planType;
+        return;
+      }
       const { result } = message;
       if (message.id !== expected || message.error != null || !isObject(result)) throw new Error("Invalid response");
       if (expected === 1) {
@@ -32,7 +41,8 @@ export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe)
       } else if (expected === 2) {
         const account = result.account;
         if (!isObject(account) || account.type !== "chatgpt" || typeof account.email !== "string" || !account.email.trim() ||
-            typeof account.planType !== "string" || !plans.has(account.planType)) throw new Error("Unverified subscription");
+            typeof account.planType !== "string" || !plans.has(account.planType) ||
+            (plan !== undefined && plan !== account.planType)) throw new Error("Unverified subscription");
         plan = account.planType;
         const identity = [account.email, plan];
         for (const field of ["accountId", "workspaceId"]) {
