@@ -318,20 +318,22 @@ export function statusLineSource(command: string, overrides: readonly string[], 
       throw error;
     }
     const quota = await readCliQuota(signedIn, subscriptionEnv, probe);
-    const recheck = () => recheckSnapshot(env, signedIn.account);
-    if (!quota) return { quota: recheck(), recheck };
+    const readCurrentSnapshot = () => recheckSnapshot(env, signedIn.account);
+    if (!quota) return { quota: readCurrentSnapshot(), recheck: readCurrentSnapshot };
     if (quota.five_hour && quota.weekly) return { quota };
-    try {
-      const snapshot = recheck();
-      const age = Date.now() - snapshot.observedAt;
-      if (age >= 0 && age <= MAX_SUBSCRIPTION_QUOTA_AGE_MS &&
-          windows.some(key => !quota[key] && snapshot[key])) {
-        return { quota: snapshot, recheck };
+    const recheck = () => {
+      try {
+        const snapshot = readCurrentSnapshot();
+        const age = Date.now() - snapshot.observedAt;
+        if (age >= 0 && age <= MAX_SUBSCRIPTION_QUOTA_AGE_MS &&
+            windows.some(key => !quota[key] && snapshot[key])) return snapshot;
+      } catch {
+        // A snapshot that cannot be read for this account leaves the CLI reading usable.
       }
-    } catch {
-      // A snapshot that cannot be read for this account leaves the CLI reading usable.
-    }
-    return { quota };
+      return quota;
+    };
+    const reading = recheck();
+    return reading === quota ? { quota } : { quota: reading, recheck };
   }
 
   function recheckSnapshot(env: NodeJS.ProcessEnv, account: string): SubscriptionQuota {

@@ -190,8 +190,30 @@ test.each([
   expect(reading).toHaveProperty(missing);
   expect(typeof reading.recheck).toBe("function");
   await recordClaudeQuota(status.replace("42.5", "90"), env);
-  expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
+  expect(reading.recheck?.()).toMatchObject({ source: "claude-code statusLine", observedAt: now, weekly: { used: 90 } });
 });
+
+test.each(["expires", "disappears", "changes account"] as const)(
+  "Claude falls back to partial CLI quota when the chosen snapshot %s before recheck", async (scenario) => {
+    const now = Date.now();
+    setSystemTime(new Date(now - 300_000));
+    await recordClaudeQuota(status, env);
+    setSystemTime(new Date(now));
+    const reading = await probeSubscriptionQuota("claude-code", {
+      ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { ...cliLimits, seven_day: null } }),
+    });
+    expect(reading).toMatchObject({ source: "claude-code statusLine", weekly: { used: 42.5 } });
+    if (scenario === "expires") setSystemTime(new Date(now + 1));
+    if (scenario === "disappears") rmSync(path.join(home, ".tmb-quota", "claude-code.json"));
+    if (scenario === "changes account") {
+      await recordClaudeQuota(status.replace("42.5", "90"), { ...env, AUTH: JSON.stringify({ ...auth, orgId: "other-org" }) });
+    }
+    expect(reading.recheck?.()).toEqual({
+      account: expect.stringMatching(/^[a-f0-9]{64}$/u), source: "claude-code get_usage", observedAt: now,
+      five_hour: { used: 15, resetAt: resets * 1000 },
+    });
+  },
+);
 
 test.each(["absent", "stale", "future", "other account", "missing weekly"] as const)(
   "Claude keeps partial CLI quota when the snapshot is %s", async (scenario) => {
