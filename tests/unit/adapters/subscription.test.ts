@@ -202,7 +202,58 @@ for (const order of ["receipt", "reverse", "reverse with a newer answer"] as con
     setSystemTime(new Date(now + 4000));
     earlierReport.cost.total_api_duration_ms = 300;
     await record(JSON.stringify(earlierReport));
-    expect((await readClaude()).observedAt).toBe(order === "reverse with a newer answer" ? now + 3000 : now);
+    const weeklyAt = order === "receipt" ? now : order === "reverse" ? now + 2000 : now + 3000;
+    expect((await readClaude()).observedAt).toBe(weeklyAt);
+  });
+}
+
+test("a late equal Claude report preserves other readings from the same millisecond", async () => {
+  const now = (resets - 600) * 1000;
+  const report = JSON.stringify({ session_id: "session", cost: { total_api_duration_ms: 100 }, rate_limits: {
+    five_hour: { used_percentage: 90, resets_at: resets },
+  } });
+  const otherReport = JSON.stringify({ rate_limits: {
+    five_hour: { used_percentage: 20, resets_at: resets + 301 },
+    seven_day: { used_percentage: 50, resets_at: resets + 302 },
+  } });
+  setSystemTime(new Date(now));
+  const gate = Promise.withResolvers<typeof auth>();
+  const earlier = source.recordSnapshot(report, env, () => gate.promise);
+  setSystemTime(new Date(now + 2000));
+  await record(report);
+  await record(otherReport);
+  gate.resolve(auth);
+  await earlier;
+
+  expect(await readClaude()).toMatchObject({ observedAt: now + 2000, five_hour: { resetAt: resets * 1000 } });
+  setSystemTime(new Date(resets * 1000));
+  expect(await readClaude()).toMatchObject({ observedAt: now + 2000, five_hour: { used: 20 }, weekly: { used: 50 } });
+
+  // Refresh five-hour usage to expose the weekly reading's time on its own.
+  setSystemTime(new Date(resets * 1000 + 1000));
+  await record(JSON.stringify({ rate_limits: { five_hour: { used_percentage: 25, resets_at: resets + 301 } } }));
+  expect((await readClaude()).observedAt).toBe(now + 2000);
+});
+
+for (const order of ["receipt", "reverse"]) {
+  test(`equal Claude reports use the first receipt inside a merged peak (${order} completion)`, async () => {
+    const now = (resets - 600) * 1000;
+    const report = JSON.stringify({ rate_limits: { five_hour: { used_percentage: 20, resets_at: resets } } });
+    setSystemTime(new Date(now - 1000));
+    await record(JSON.stringify({ rate_limits: { five_hour: { used_percentage: 90, resets_at: resets + 10 } } }));
+    setSystemTime(new Date(now));
+    const gate = Promise.withResolvers<typeof auth>();
+    const earlier = source.recordSnapshot(report, env, () => gate.promise);
+    if (order === "receipt") {
+      gate.resolve(auth);
+      await earlier;
+    }
+    setSystemTime(new Date(now + 2000));
+    await record(report);
+    expect((await readClaude()).observedAt).toBe(order === "receipt" ? now : now + 2000);
+    gate.resolve(auth);
+    await earlier;
+    expect(await readClaude()).toMatchObject({ observedAt: now, five_hour: { used: 90, resetAt: (resets + 10) * 1000 } });
   });
 }
 

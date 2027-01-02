@@ -224,8 +224,16 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
         if (state[window] !== undefined) state[window] = Math.min(state[window], receivedAt);
       }
       if (previous?.account === quota.account) {
-        for (const peak of [...previous.five_hour, ...previous.weekly]) {
-          if (peak.observedAt === oldAt) peak.observedAt = receivedAt;
+        for (const window of windows) {
+          for (const peak of previous[window]) {
+            if (peak.observedAt !== oldAt) continue;
+            const matches = quota[window].some(reading => {
+              const reset = reading.resetAt / 1000;
+              return peak.used >= reading.used && (peak.resetAt === reading.resetAt ||
+                (peak.span && peak.span[0] <= reset && reset <= peak.span[1]));
+            });
+            if (matches) peak.observedAt = receivedAt;
+          }
         }
         if (previous.observedAt === oldAt) {
           previous.observedAt = Math.max(...[...previous.five_hour, ...previous.weekly].map(peak => peak.observedAt));
