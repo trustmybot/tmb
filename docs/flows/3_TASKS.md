@@ -98,7 +98,7 @@ A normal code fold records bounded caller evidence for the integrated commit ran
 
 ### The checklist at the close
 
-**Whoever closes a task marks each of its success criteria: done, with one line of proof, or not finished, with why. A task closes only when every one is done.** The marks are `task_close`'s `checklist`: one entry per criterion, with `item` (its number in the brief, from 1), `done` and `note`. It holds for a worker, for the planner's docs task and for the planner closing a worker's task with a reason. How the list fits between the issue's and the review is in [PRINCIPLES.md](../architecture/PRINCIPLES.md#the-chain-of-checklists).
+**Whoever closes a task marks each of its success criteria: done, with one line of proof, or not finished, with why. A task closes only when every one is done.** The marks are `task_close`'s `checklist`: one entry per criterion, with `item` (its number in the brief, from 1), `done` and `note`. It holds for a worker, for the planner's docs task and for the planner closing a worker's task with a reason. When a worker's shell sandbox refuses a criterion's test and one of the task's checks runs it, the criterion is marked done with that check named as its proof: a failing check still refuses the close. How the list fits between the issue's and the review is in [PRINCIPLES.md](../architecture/PRINCIPLES.md#the-chain-of-checklists).
 
 | The checklist | What the close does |
 |---|---|
