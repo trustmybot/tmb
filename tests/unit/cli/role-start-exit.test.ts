@@ -5,7 +5,7 @@ import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { RoleCommand } from "../../../src/cli/commands/role.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
-import type { HostCommand } from "../../../src/engine/index.ts";
+import { type HostCommand, registerResume, registerSubscriptionHost } from "../../../src/engine/index.ts";
 import { openRecord, registerRoleCommand, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -126,4 +126,33 @@ test("a host that is not installed is named as such", async () => {
     out: [],
     err: ["tmb role start: Host A could not start: no-such-host-program is not installed, or not on PATH"],
   });
+});
+
+test("resuming a subscription conversation checks its own cap before reserving the answer", async () => {
+  const { store, dir } = record;
+  const host = "quota-resume";
+  const role = "designer";
+  registerSubscriptionHost(host);
+  registerRoleCommand(host, () => ({ argv: ["unused"] }));
+  registerResume(host, { holds: () => true, command: () => ({ argv: ["unused"] }) });
+  record.set("host_roles", { [host]: "planner" });
+  record.set("work_balancer", { enabled: true, limits: { [host]: { weekly: 80 } } });
+  const session = store.openSession({ host, hostSessionId: "conversation", role, launchFolder: "." });
+  const actor = { kind: "agent", role, host, session } as const;
+  const runId = store.appendRun(actor, { role, host, billing: "subscription" });
+  store.bindRunAgent(actor, runId, "conversation", "start-" + runId, {});
+  const { id } = store.questions.ask(actor, { runId, question: "Which screen?" });
+  store.endRun(actor, runId, { outcome: "stopped", stopCause: "input_required" });
+  store.questions.answer(HUMAN, id, "Home", "planner");
+  const errors: string[] = [];
+  const command = new RoleCommand({ output: { out: () => {}, err: (message) => errors.push(message) }, cwd: () => dir }, [], {
+    env: {}, stdin: {}, readStdin: async () => "", once: () => {},
+    readQuota: async (id) => {
+      expect(id).toBe(host);
+      return { source: "fixture", observedAt: Date.now(), weekly: { used: 80, resetAt: Date.now() + 10000 } };
+    },
+  });
+  expect(await command.run(["start", role, "--resume", id])).toBe(1);
+  expect(errors.join(" ")).toContain("weekly 80%");
+  expect(store.questions.reservation(id)).toBeNull();
 });
