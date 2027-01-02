@@ -159,3 +159,24 @@ test("dispatch rechecks Claude after a slow Codex probe and rejects stale Codex 
     setSystemTime();
   }
 });
+
+test("dispatch follows earlier and later resets at unchanged usage on retries", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  try {
+    record.set("host_roles", { "claude-code": "planner", codex: "planner" });
+    record.set("quota_balancer", { enabled: true });
+    const task = appendOpenTask(record.store, record.dir, { kind: "agent", role: "planner", host: "codex" });
+    for (const minutes of [30, 10, 40]) {
+      const plan = await dispatchPlan(use => use(record.store), record.dir, { role: "worker", prompt: "task_id=" + task },
+        undefined, undefined, {}, async (host) => ({
+          account: "a".repeat(64), source: "fake", observedAt: now,
+          weekly: host === "codex" ? { used: 50, resetAt: now + minutes * 60_000 }
+            : { used: 50, resetAt: now + 60_000, scoringResetAt: now + 20 * 60_000 },
+        }));
+      expect(plan?.host).toBe(minutes < 20 ? "codex" : "claude-code");
+    }
+  } finally {
+    setSystemTime();
+  }
+});

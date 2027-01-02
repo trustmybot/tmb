@@ -45,7 +45,9 @@ beforeEach(() => {
         const result = method === "initialize" ? {userAgent:"fixture"} :
           method === "account/read" ? {account:JSON.parse(process.env.ACCOUNT)} :
           {rateLimits:JSON.parse(process.env.LIMITS)};
+        if (method === "account/read" && process.env.BEFORE) console.log(process.env.BEFORE);
         console.log(JSON.stringify({id,result}));
+        if (method === "account/read" && process.env.AFTER) console.log(process.env.AFTER);
       }
     `, { mode: 0o700 });
   }
@@ -61,6 +63,66 @@ test("app-server verifies subscription and maps windows by duration", async () =
   expect(result).toEqual({ account: expect.stringMatching(/^[a-f0-9]{64}$/u), source: "codex app-server", observedAt: expect.any(Number),
     five_hour: { used: 15, resetAt: resets * 1000 }, weekly: { used: 100, resetAt: resets * 1000 } });
   if ("observedAt" in result) expect(result.observedAt).toBeGreaterThanOrEqual(start);
+});
+
+const workspacePlan = "self_serve_business_prolite";
+const ready = { reason: "workspaceRoutingReady", authMode: "chatgpt", planType: workspacePlan };
+const update = { method: "account/updated", params: ready };
+
+const remote = { method: "remoteControl/status/changed", params: {
+  status: "disabled", serverName: "fixture", installationId: "installation", environmentId: null,
+} };
+const skills = { method: "skills/changed", params: {} };
+
+test.each([undefined, 0, 1_800_000_000_000, Number.MAX_SAFE_INTEGER])(
+  "Codex reads weekly-only quota through background notifications and routing readiness (emittedAtMs: %s)", async (emittedAtMs) => {
+    env.ACCOUNT = JSON.stringify({ ...account, planType: workspacePlan });
+    env.LIMITS = JSON.stringify({ planType: workspacePlan, secondary: limits.primary });
+    env.BEFORE = [remote, skills, update].map((message) => JSON.stringify({ ...message, emittedAtMs })).join("\n");
+    env.AFTER = JSON.stringify({ ...skills, emittedAtMs });
+    const quota = await readSubscriptionQuota("codex", env);
+    expect(quota).toMatchObject({ weekly: { used: 100, resetAt: resets * 1000 } });
+    expect(quota).not.toHaveProperty("five_hour");
+  });
+
+for (const order of ["before", "after", "without"]) {
+  test(`Codex accepts weekly-only workspace quota (routing readiness: ${order})`, async () => {
+    env.ACCOUNT = JSON.stringify({ ...account, planType: workspacePlan });
+    env.LIMITS = JSON.stringify({ limitId: "codex", planType: workspacePlan, primary: null, secondary: limits.primary });
+    if (order !== "without") env[order.toUpperCase()] = JSON.stringify(update);
+    const quota = await readSubscriptionQuota("codex", env);
+    expect(quota).toMatchObject({ weekly: { used: 100, resetAt: resets * 1000 } });
+    expect(quota).not.toHaveProperty("five_hour");
+  });
+}
+
+test("Codex accepts only matching routing readiness during the account check", async () => {
+  const params = { ...ready, planType: account.planType };
+  const matching = { ...update, params };
+  env.BEFORE = JSON.stringify(matching);
+  expect(await readSubscriptionQuota("codex", env)).toHaveProperty("weekly.used", 100);
+  for (const invalid of [
+    ...[null, "1", false, -1, 0.5, Number.MAX_SAFE_INTEGER + 1].map((emittedAtMs) => ({ ...matching, emittedAtMs })),
+    { ...remote, emittedAtMs: 1, id: 2 }, { ...skills, emittedAtMs: 1, extra: true },
+    { ...matching, emittedAtMs: 1, params: { ...params, reason: "accountChanged" } },
+    { ...update, emittedAtMs: 1 }, { ...matching, emittedAtMs: 1, params: { ...params, planType: "unknown" } },
+    { ...remote, id: 2 }, { ...skills, id: null }, { ...remote, result: {} }, { ...skills, error: {} },
+    { method: skills.method }, { ...skills, params: [] }, { ...skills, params: { account: {} } },
+    { ...remote, params: null }, { ...remote, params: {} }, { ...remote, params: { ...remote.params, status: 1 } },
+    { ...remote, method: "remoteControl/unknown" }, { ...skills, method: "skills/unknown" },
+    update, { method: "account/unknown" }, { method: update.method }, { ...matching, id: 2 },
+    { ...matching, result: {} }, { ...matching, error: {} },
+    ...[null, {}, { reason: ready.reason, authMode: ready.authMode }, { ...params, reason: "accountChanged" }, { ...params, reason: "unknown" },
+      { ...params, authMode: "apiKey" }, { ...params, planType: null }, { ...params, workspaceId: "other" }]
+      .map((params) => ({ ...update, params })),
+  ]) {
+    const message = JSON.stringify(invalid);
+    for (const sequence of [{ BEFORE: message }, { BEFORE: JSON.stringify(matching), AFTER: message }]) {
+      expect(await readSubscriptionQuota("codex", { ...env, ...sequence })).toHaveProperty("reason");
+    }
+  }
+  env.LIMITS = JSON.stringify({ ...limits, planType: workspacePlan });
+  expect(await readSubscriptionQuota("codex", env)).toHaveProperty("reason");
 });
 
 test("unknown accounts, invalid limits and unsupported hosts yield only safe reasons", async () => {
@@ -172,7 +234,7 @@ for (const live of ["weekly", "five_hour"] as const) {
     const { account } = await source.readSnapshot(env, async () => auth);
     setSystemTime(new Date(reset - 1));
     const quota = source.recheckSnapshot(env, account);
-    expect(quota[live]).toEqual({ used: 80, resetAt: reset + 600_000 });
+    expect(quota[live]).toEqual({ used: 80, resetAt: reset + 600_000, scoringResetAt: reset });
     expect(quota.observedAt).toBe(reset - 10_000);
     expect(quota.validUntil).toBe(reset);
     setSystemTime(new Date(reset));
@@ -237,6 +299,8 @@ for (const live of ["weekly", "five_hour"] as const) {
         const quota = await source.readSnapshot(env, async () => auth);
         expect(quota[live]?.used).toBe(changedReset ? 99 : 90);
         expect(quota[live]?.resetAt).toBe(resets * 1000);
+        expect(quota[live]?.scoringResetAt).toBe(changedReset ? (resets + 1) * 1000 : undefined);
+        expect(quota[sibling]?.scoringResetAt).toBe((resets + 2) * 1000);
         expect(quota[sibling]?.used).toBe(98);
         expect(quota.observedAt).toBe(now + 10);
         setSystemTime(new Date(now + 30));
@@ -298,7 +362,7 @@ test("tied reports preserve a missing window and the higher reading across chang
   await source.recordSnapshot(status, env, async () => auth);
   const quota = await source.readSnapshot(env, async () => auth);
   expect(quota.five_hour?.used).toBe(0);
-  expect(quota.weekly).toEqual({ used: 95, resetAt: (resets + 1) * 1000 });
+  expect(quota.weekly).toEqual({ used: 95, resetAt: (resets + 1) * 1000, scoringResetAt: (resets + 7200) * 1000 });
   const other = async () => ({ ...auth, orgId: "other" });
   await source.recordSnapshot(status, env, other);
   expect((await source.readSnapshot(env, other)).weekly?.used).toBe(42.5);
@@ -420,4 +484,12 @@ test("the synchronous recheck sees new usage and refuses a changed account", asy
   expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
   await source.recordSnapshot(status, env, async () => ({ ...auth, orgId: "another" }));
   expect(reading.recheck?.()).toHaveProperty("reason");
+});
+
+test("Codex uses each live reset even when usage is unchanged", async () => {
+  setSystemTime(new Date((resets - 600) * 1000));
+  for (const resetsAt of [resets, resets - 300, resets + 600]) {
+    env.LIMITS = JSON.stringify({ primary: { ...limits.primary, usedPercent: 50, resetsAt } });
+    expect(await readSubscriptionQuota("codex", env)).toMatchObject({ weekly: { used: 50, resetAt: resetsAt * 1000 } });
+  }
 });

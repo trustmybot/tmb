@@ -491,7 +491,7 @@ export interface HostAdapter {
   lastActivity?(target: ActivityTarget): Date | null;
 }
 
-export type QuotaWindow = { used: number; resetAt: number };
+export type QuotaWindow = { used: number; resetAt: number; scoringResetAt?: number };
 export type SubscriptionQuota = { account: string; source: string; observedAt: number; validUntil?: number; five_hour?: QuotaWindow; weekly?: QuotaWindow };
 
 /** Native tools report percentages and Unix seconds. A reset outside its window cannot describe current usage. */
