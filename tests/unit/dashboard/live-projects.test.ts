@@ -283,10 +283,32 @@ describe("a search", () => {
     expect(exceptions).toEqual([]);
   });
 
+  test("folds letters joined to combining marks across case and normalization while keeping the letter searchable", () => {
+    const exceptions: string[] = [];
+    for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
+      const letter = String.fromCodePoint(codePoint);
+      if (!/\p{L}/u.test(letter)) continue;
+      if (letter === letter.toLowerCase() && letter === letter.toUpperCase() && letter === letter.normalize("NFD")) continue;
+      const foldedLetter = foldSearch(letter);
+      for (let mark = 0x0300; mark <= 0x036f; mark += 1) {
+        const joined = letter + String.fromCodePoint(mark);
+        const folded = foldSearch(joined);
+        const variants = [joined.toLowerCase(), joined.toUpperCase(), joined.normalize("NFC"), joined.normalize("NFD")];
+        if (!folded.includes(foldedLetter) || variants.some((variant) => foldSearch(variant) !== folded)) exceptions.push(joined);
+      }
+    }
+    expect(exceptions.slice(0, 10)).toEqual([]);
+  });
+
   test.each([
     ["İSTANBUL", "İSTANBUL".toLowerCase()],
     ["STRASSE", "straße"],
     ["STRAẞE", "strasse"],
+    ["i\u0307stanbul", "i"],
+    ["i\u0307stanbul", "i\u0307"],
+    ["\u1fbc\u0342", "\u1fbc\u0342".toLowerCase()],
+    ["Échéance", "echeance"],
+    ["Echeance", "échéance"],
   ])("finds %s with the search %s", (title, search) => {
     const id = issue(title);
     expect(read({ search }).projects.flatMap(({ planned }) => planned.map(({ issue_id }) => issue_id))).toEqual([id]);
