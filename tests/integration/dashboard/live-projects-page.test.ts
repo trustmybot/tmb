@@ -124,6 +124,8 @@ inChrome("Planned's order fits beside or below its heading at 390 px and on a wi
     })()`);
     expect(layout).toEqual({ words: "To do first, then by priority", fits: true, pageFits: true });
   }
+  // Leave the shared browser on a fresh document so the next navigation is not a hash change.
+  await view.navigate("about:blank");
 });
 
 /** Where the reader is: the scrolls of the window, the pane and the open item's group, how far the open item is below its group's top, and what holds the focus. */
