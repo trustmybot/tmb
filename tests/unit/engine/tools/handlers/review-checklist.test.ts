@@ -158,6 +158,38 @@ describe("a verdict whose checklist does not fit the review's", () => {
   });
 });
 
+describe("a branch that ships a minified bundle", () => {
+  const EVIDENCE = "The callers and tests of each changed symbol";
+
+  /** A branch under review, one of whose tasks added a bundle the code graph skips; returns its checklist and the evidence item's number. */
+  async function bundleUnderReview(): Promise<{ items: string[]; evidence: number }> {
+    await featureWithWork();
+    const task = startTask(["app.js"], { feature: FEATURE });
+    commitFile(task.worktree, "app.js", `${"function f(a){return a+1};".repeat(40)}\n`);
+    await taskClose(store, WORKER, allDone(store, task.id), context());
+    store.appendRun(REVIEWER, { role: "reviewer" });
+    const items = checklist();
+    return { items, evidence: items.findIndex((item) => item.includes(EVIDENCE)) + 1 };
+  }
+
+  test("takes a pass once every item is done, the evidence item allowing for a file the graph gives no symbols for", async () => {
+    const { items, evidence } = await bundleUnderReview();
+    expect(items[evidence - 1]).toContain("filesWithoutEvidence");
+    const note = "app.js: provenance with an equal digest, its entry point and its source's tests read";
+    expect((await record("pass", doneMarks(items).map((mark) => (mark.item === evidence ? { ...mark, note } : mark)))).covered).toBe(true);
+    expect(reviews()).toHaveLength(1);
+  });
+
+  test("is refused a pass while the evidence item is not done, naming what is missing", async () => {
+    const { items, evidence } = await bundleUnderReview();
+    const note = "app.js: no recorded build gives its digest";
+    const error = await asyncRefusal(() => record("pass", doneMarks(items).map((mark) => (mark.item === evidence ? { item: evidence, done: false, note } : mark))));
+    expect(error.code).toBe("refused");
+    for (const text of [items[evidence - 1]!, `not done: ${note}`]) expect(error.message).toContain(text);
+    expect(reviews()).toEqual([]);
+  });
+});
+
 describe("a verdict with an item not done", () => {
   const without = (items: string[], item: number): Mark[] => doneMarks(items).map((mark) => (mark.item === item ? { item, done: false, note: ` ${WHY},\n  and there is none ` } : mark));
 

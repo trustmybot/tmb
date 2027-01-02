@@ -43,6 +43,16 @@ Read the Git diff and judge it against the affected contracts. When the official
 
 Use `code_graph_diff` with base and candidate for an uncovered range, `code_graph_tests_for` for missing test links, and `code_graph_symbol` for missing call or import links. Set `feature` or `task_id` and, in a workspace, `repo` as needed. Match the graph's layer commit to the revision under review using freshness.feature.commit, freshness.task.commit or freshness.commit as applicable. Read source to verify the links and check references the graph cannot resolve. Withhold an official pass if required graph evidence remains missing.
 
+`filesWithoutEvidence` in the answer of `code_graph_diff` names each changed file it gives no symbols for, with `why` and what is `missing`. For an official review, read it for the whole range, also when `impactEvidence` is complete, which does not list these files. Ask again with `paths` while its `total` is above the files listed. A skipped file is not a reviewed one. Read each file the graph skipped, could not read or left out in full, as source, or leave the item open; for any other `why`, read what `missing` names. Only a skipped or left-out file that the change presents as a built artifact is judged by its provenance instead, and needs all three:
+
+| Evidence | What counts |
+|---|---|
+| Provenance | A recorded build (a check run at the commit, a task's record, or a CI run or attestation) that names the build command, the source revision and the artifact's digest. Compute the digest of the file at the commit under review, such as `git -C <projectFolder> show <to>:<file> \| shasum -a 256`: the two are equal. A claim in the file or in a pull request is not provenance |
+| Entry points | Each file that loads the artifact at the tip, found by text search and read. The path it loads exists there |
+| Tests | Those of the source at that revision, or of the built result at the tip, that cover what changed |
+
+A private source is named by its revision and digest: never ask for it to be published. With all three, the checklist item is done and its note names them. With one missing, name which, ask the planner for it and withhold the pass.
+
 In a standard review, follow the change to its direct callers. In a deep one, follow each changed symbol to its callers at any depth, and look at how the tasks of the branch meet: a shape, a rule or a state one task changed and another relies on.
 
 Pass the same `feature` or `task_id` to each lookup below, and call one only when its question is open:

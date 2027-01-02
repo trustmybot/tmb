@@ -3,11 +3,13 @@
 // bump. tmb adds what only it knows: the task, feature and repo a read is for, the role's permission,
 // the graph brought forward first, its freshness, the issues on each symbol card, and the misses.
 import { type Permission, requirePermission } from "../../gates/index.ts";
-import { BASE_LAYER, GraphSession, graphDbPath, type JsonValue, PROGRAM_NAME, type Tool, type ToolName, TOOLS, UNTRUSTED_NOTE } from "../../graph/index.ts";
+import { BASE_LAYER, GraphSession, graphDbPath, type JsonValue, MINIFIED, NODE_LABELS, PROGRAM_NAME, type Tool, TOO_LARGE, type ToolName, TOOLS, UNTRUSTED_NOTE } from "../../graph/index.ts";
 import { type Actor, DONE, IN_PROGRESS, isConsultant, type Store } from "../../record/index.ts";
-import { type GraphView, resolveRepo } from "../../workspace/index.ts";
+import { gitFailure, runGit } from "../../platform/index.ts";
+import { type GraphView, isProseOrImage, resolveRepo } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
+import { CLOSE_READ_MAX_OUTPUT_BYTES, WHOLE_LIST } from "./changed-files.ts";
 import type { OperationContext } from "./common.ts";
 import { issuesOfFiles } from "./file-issues.ts";
 import { mergeBaseOf } from "./review-brief.ts";
@@ -219,8 +221,93 @@ function withTmbFields(store: Store, view: GraphView, name: string, input: Recor
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { text: withoutTheirFreshness(texts.join("\n")) };
   const { freshness: _theirs, untrusted: _note, ...answer } = parsed as Record<string, unknown>;
   noteMisses(name, input, answer, miss);
+  if (name === DIFF_TOOL) return { ...answer, ...filesWithoutEvidence(view, answer as DiffAnswerJson, input.paths as string[] | undefined) };
   if (name === "code_graph_symbol" && Array.isArray(answer.cards) && answer.cards.length > 0) return { ...answer, cards: withIssues(store, view, answer.cards as SymbolCardJson[]) };
   return answer;
+}
+
+/**
+ * Why code_graph_diff gives no symbols for a changed file, each with the evidence that is missing for it. Files are
+ * listed in this order, those the graph never looked into first, so a bounded list keeps them.
+ */
+export const WITHOUT_EVIDENCE = {
+  minified: "Its symbols, callers and tests: the graph skips a minified file, which does not prove it is a build artifact.",
+  too_large: "Its symbols, callers and tests: the graph skips a file this large, which does not prove it is a build artifact.",
+  unreadable: "Its symbols, callers and tests: the graph could not read it, for the reason in error.",
+  left_out: "Its symbols, callers and tests: a rule leaves this path out of the graph, which does not prove it is a build artifact.",
+  language_not_read: "Its symbols, callers and tests: the graph does not read its language.",
+  symbols_cut: "Which of its symbols changed, if any: this answer's lists are cut. Ask again with its path in paths.",
+  no_named_symbol: "What uses it: the graph read it and found no named symbol to look up.",
+  symbols_unchanged: "What changed outside its symbols: none of them changed.",
+} as const;
+type WhyWithoutEvidence = keyof typeof WITHOUT_EVIDENCE;
+
+/** The reasons that hold of a file whatever symbols its other side had: the graph knows nothing of its content now. */
+const NEVER_LOOKED_INTO: readonly WhyWithoutEvidence[] = ["minified", "too_large", "unreadable", "left_out", "language_not_read"];
+
+/** The most files filesWithoutEvidence lists; its total counts them all. */
+const WITHOUT_EVIDENCE_MAX = 40;
+
+type DiffSideJson = { commit: string; layer: string };
+type DiffListJson = { total: number; items: Record<string, unknown>[] };
+type DiffAnswerJson = { base: DiffSideJson; candidate: DiffSideJson; added: DiffListJson; removed: DiffListJson; changed: DiffListJson };
+type FileRow = { lang: string | null; parse_error: string | null; parsed: number; named: number };
+
+/**
+ * The files changed between the answer's two sides that it gives no symbols for, each with why and what is missing; no
+ * field when there is none. A file is judged by its content on the candidate side, or on the base side once removed, so
+ * one the graph skips now is named even when its old symbols are listed as removed. Prose and images have no callers and are left out.
+ */
+function filesWithoutEvidence(view: GraphView, answer: DiffAnswerJson, paths: readonly string[] = []): object {
+  const { base, candidate } = answer;
+  // --relative: the graph's paths start at the repo's folder in tmb, which can lie below git's top.
+  const diff = runGit(view.repo.dir, ["diff", "--raw", "--no-abbrev", ...WHOLE_LIST, "--relative", base.commit, candidate.commit, "--", ...paths], undefined, { maxOutputBytes: CLOSE_READ_MAX_OUTPUT_BYTES });
+  if (!diff.ok) throw new HandlerError("refused", `git could not list the files changed between ${base.commit} and ${candidate.commit}: ${gitFailure(diff)}`);
+  const lists = [answer.added, answer.removed, answer.changed];
+  const listed = new Set(lists.flatMap(({ items }) => items.flatMap(pathsOfItem)));
+  const isCut = lists.some(({ total, items }) => total > items.length);
+  const rowOf = view.db.query(
+    `SELECT f.lang, f.parse_error,
+      EXISTS (SELECT 1 FROM symbols s WHERE s.layer = f.layer AND s.path = f.path AND s.kind = '${NODE_LABELS.file}') AS parsed,
+      EXISTS (SELECT 1 FROM symbols s WHERE s.layer = f.layer AND s.path = f.path AND s.kind <> '${NODE_LABELS.file}' AND s.unnamed = 0) AS named
+    FROM files f WHERE f.layer = ? AND f.path = ? AND f.blob = ?`,
+  );
+  const found: { path: string; why: WhyWithoutEvidence; missing: string; error?: string }[] = [];
+  // Each entry is two fields: ":<old mode> <new mode> <old id> <new id> <status>", then the path.
+  for (const [, before, after, oldBlob, newBlob, status, file] of diff.stdout.matchAll(/:(\d+) (\d+) (\w+) (\w+) (\w+)\0([^\0]+)\0/gu)) {
+    const isRemoved = status === "D";
+    // A symlink or a submodule is no prose, whatever its name.
+    if (isProseOrImage(file!) && (isRemoved ? before! : after!).startsWith("100")) continue;
+    const row = rowOf.get(isRemoved ? base.layer : candidate.layer, file!, isRemoved ? oldBlob! : newBlob!) as FileRow | null;
+    const why = whyWithoutSymbols(row, isCut);
+    if (listed.has(file!) && !NEVER_LOOKED_INTO.includes(why)) continue;
+    found.push({ path: file!, why, missing: WITHOUT_EVIDENCE[why], ...(why === "unreadable" ? { error: row?.parse_error ?? "not parsed" } : {}) });
+  }
+  if (found.length === 0) return {};
+  const order = Object.keys(WITHOUT_EVIDENCE);
+  // The sort is stable, so git's order by path holds within a reason.
+  found.sort((a, b) => order.indexOf(a.why) - order.indexOf(b.why));
+  return { filesWithoutEvidence: { total: found.length, items: found.slice(0, WITHOUT_EVIDENCE_MAX) } };
+}
+
+/** The files an item of code_graph_diff's lists is about: an added symbol is the item itself, a removed one its `symbol`, a changed one is on both sides. */
+function pathsOfItem(item: Record<string, unknown>): string[] {
+  return [item, item.symbol, item.base, item.candidate].flatMap((symbol) => {
+    const file = (symbol as { path?: unknown } | undefined)?.path;
+    return typeof file === "string" ? [file] : [];
+  });
+}
+
+/** Why a file with this row in the graph, or none, can have no symbol in a diff; `isCut` is whether the diff's lists are cut. */
+function whyWithoutSymbols(row: FileRow | null, isCut: boolean): WhyWithoutEvidence {
+  if (row === null) return "left_out";
+  if (row.parse_error === MINIFIED) return "minified";
+  if (row.parse_error === TOO_LARGE) return "too_large";
+  if (row.parse_error !== null) return "unreadable";
+  if (row.lang === null) return "language_not_read";
+  if (row.parsed === 0) return "unreadable";
+  if (row.named === 0) return "no_named_symbol";
+  return isCut ? "symbols_cut" : "symbols_unchanged";
 }
 
 // How code-graph's freshnessLines opens a text answer: what it was read from, then whether the graph is

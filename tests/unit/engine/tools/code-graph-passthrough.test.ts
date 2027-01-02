@@ -513,6 +513,88 @@ describe("code_graph_diff", () => {
     expect(cached.code).toBe("refused");
     expect(cached.message).toContain("cached");
   });
+
+  describe("filesWithoutEvidence", () => {
+    type WithoutEvidence = { total: number; items: { path: string; why: string; missing: string; error?: string }[] };
+    const withoutEvidence = async (input: Record<string, unknown>) => (await diff(input)).filesWithoutEvidence as WithoutEvidence | undefined;
+    /** Each file named without evidence, with its reason. */
+    const reasons = async (input: Record<string, unknown>) => Object.fromEntries(((await withoutEvidence(input))?.items ?? []).map(({ path: file, why }) => [file, why]));
+    const head = () => git(project, "rev-parse", "HEAD");
+    const MINIFIED_BUNDLE = `${Array.from({ length: 40 }, (_, index) => `function f${index}(a){return a+${index}}`).join(";")}\n`;
+
+    test("names a minified bundle the graph skipped, what is missing, and that a skip is no proof of a build", async () => {
+      const base = commit(project, { "src/same.js": MINIFIED_BUNDLE });
+      const candidate = commit(project, { "src/bundle.js": MINIFIED_BUNDLE });
+      const found = await withoutEvidence({ base, candidate });
+      expect(found).toEqual({ total: 1, items: [{ path: "src/bundle.js", why: "minified", missing: expect.stringContaining("callers and tests") }] });
+      expect(found!.items[0]!.missing).toContain("does not prove");
+    });
+
+    test.each([
+      ["too_large", "src/large.ts", `export const large = 1;\n${"// a line of text\n".repeat(60_000)}`],
+      ["unreadable", "src/deep.ts", `export const deep = ${"(".repeat(2_000)}1${")".repeat(2_000)};\n`],
+      ["left_out", "vendor/theirs.js", "export function theirs() {}\n"],
+      ["language_not_read", "src/main.zig", "fn main() void {}\n"],
+      ["no_named_symbol", "src/run.ts", "console.log(1);\n"],
+      ["symbols_unchanged", "src/cart.ts", 'import { applyDiscount } from "./pricing/discount";\n\n// The sum, less the discount.\nexport function cartTotal(items: number[]): number {\n  return applyDiscount(items.reduce((a, b) => a + b, 0), 10);\n}\n'],
+    ])("tells %s apart", async (why, file, content) => {
+      const base = head();
+      const candidate = commit(project, { [file]: content });
+      const found = await withoutEvidence({ base, candidate });
+      expect(found).toMatchObject({ total: 1, items: [{ path: file, why }] });
+      expect(found!.items[0]!.missing).not.toBe("");
+      if (why === "unreadable") expect(found!.items[0]!.error).toContain("nested deeper");
+      else expect(found!.items[0]).not.toHaveProperty("error");
+    });
+
+    test("is absent when each changed file's symbols are listed, prose and images left out", async () => {
+      const base = head();
+      const candidate = commit(project, { "src/fee.ts": "export function fee() {}\n", "README.md": "# Shop\n", "logo.svg": "<svg/>\n" });
+      expect(await diff({ base, candidate })).not.toHaveProperty("filesWithoutEvidence");
+    });
+
+    test("names a removed bundle, and both paths of a moved one", async () => {
+      const base = commit(project, { "src/gone.js": MINIFIED_BUNDLE, "src/old.js": `var moved=1;${MINIFIED_BUNDLE}` });
+      rmSync(path.join(project, "src/gone.js"));
+      git(project, "mv", "src/old.js", "src/new.js");
+      const candidate = commit(project, {});
+      expect(await reasons({ base, candidate })).toEqual({ "src/gone.js": "minified", "src/new.js": "minified", "src/old.js": "minified" });
+    });
+
+    test("names a source file replaced by a bundle, though its old symbols are listed as removed", async () => {
+      const base = commit(project, { "src/app.js": "export function app() {}\n" });
+      const candidate = commit(project, { "src/app.js": MINIFIED_BUNDLE });
+      const answer = (await diff({ base, candidate })) as DiffAnswer & { removed: { total: number } };
+      expect(answer.removed.total).toBe(1);
+      expect(answer.filesWithoutEvidence).toMatchObject({ total: 1, items: [{ path: "src/app.js", why: "minified" }] });
+    });
+
+    test("follows the caller's paths, and A..B and A...B as the tool resolves them", async () => {
+      const fork = head();
+      git(project, "checkout", "-q", "-b", "side");
+      const side = commit(project, { "src/bundle.js": MINIFIED_BUNDLE, "web/été app.js": MINIFIED_BUNDLE });
+      git(project, "checkout", "-q", "main");
+      const main = commit(project, { "src/main.js": MINIFIED_BUNDLE });
+      expect(await reasons({ base: fork, candidate: side, paths: ["web"] })).toEqual({ "web/été app.js": "minified" });
+      expect(await reasons({ base: fork, candidate: side, paths: ["src/*.js", ":(exclude)src/bundle.js"] })).toEqual({});
+      expect(Object.keys(await reasons({ base: `${main}..${side}` })).sort()).toEqual(["src/bundle.js", "src/main.js", "web/été app.js"]);
+      expect(Object.keys(await reasons({ base: `${main}...${side}` })).sort()).toEqual(["src/bundle.js", "web/été app.js"]);
+    });
+
+    test("lists a bounded number, skipped files first, and says which files' symbols the cut lists may hold", async () => {
+      const base = head();
+      const many = Object.fromEntries(Array.from({ length: 250 }, (_, index) => [`src/many/part-${index}.ts`, `export function part${index}() {}\n`]));
+      const candidate = commit(project, { ...many, "src/z-bundle.js": MINIFIED_BUNDLE });
+      const answer = await diff({ base, candidate });
+      const found = answer.filesWithoutEvidence as WithoutEvidence;
+      expect(found.items[0]).toMatchObject({ path: "src/z-bundle.js", why: "minified" });
+      expect(new Set(found.items.slice(1).map(({ why }) => why))).toEqual(new Set(["symbols_cut"]));
+      expect(found.total).toBe(251 - new Set(added(answer)).size);
+      expect(found.items.length).toBeLessThan(found.total);
+      const capped = capAnswer(JSON.stringify(answer), codeGraphInputFields("code_graph_diff"), TOOL_ANSWER_CAP, {});
+      expect((JSON.parse(capped) as DiffAnswer).filesWithoutEvidence).toMatchObject({ total: found.total, items: [{ path: "src/z-bundle.js" }, ...found.items.slice(1)] });
+    });
+  });
 });
 
 describe("feature_brief impact evidence", () => {

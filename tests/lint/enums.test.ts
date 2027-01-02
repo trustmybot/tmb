@@ -64,6 +64,7 @@ import {
 } from "../../src/engine/record/values.ts";
 import { FAILED_CONCLUSIONS, PASSED_CONCLUSIONS } from "../../src/syncer/github.ts";
 import { STALL_JUDGMENTS } from "../../src/engine/session/index.ts";
+import { WITHOUT_EVIDENCE } from "../../src/engine/tools/handlers/code-graph-passthrough.ts";
 import { PUSH_RESULTS } from "../../src/engine/tools/handlers/fold.ts";
 import { GRAPH_LOOKUPS } from "../../src/engine/tools/handlers/graph.ts";
 import { PANEL_REPORT, VERDICTS } from "../../src/engine/tools/handlers/review-inputs.ts";
@@ -178,6 +179,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "Outside the databases", column: "Why the record did not open", source: { skip: "StoreOpenFailure in record/open.ts is a type; no list is exported" } },
   { section: "Outside the databases", column: "`tmb doctor` check status", source: { skip: "Status in doctor/types.ts is a type; no list is exported" } },
   { section: "Outside the databases", column: "Feedback program setting", source: { skip: "FeedbackSetting in feedback/setting.ts is a type; no list is exported" } },
+  { section: "Outside the databases", column: "Why `code_graph_diff` gives a changed file no symbols", source: Object.keys(WITHOUT_EVIDENCE) },
   { section: "Outside the databases", column: "Stall judgment", source: STALL_JUDGMENTS },
 ];
 

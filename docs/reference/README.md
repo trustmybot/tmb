@@ -563,6 +563,17 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 **tmb serves code-graph's read-only tools, and `code_graph_diff`.** code-graph's tools reach the agents as code-graph lists them, its annotations unchanged, each under `code_graph.read`. `code_graph_diff` is the one exception to the read-only rule: its `readOnlyHint` is false because it writes each side of a diff as a layer to code-graph's graph database, a cache, never the project's files. So the reviewer can call it. Edge cases:
 - tmb fills its `base` and `candidate`, so an agent types no commit id: with `feature`, where the feature branch leaves its base branch, the merge-base `feature_brief` reviews from, and its tip; with `task_id`, the task's base commit and its commit. A `base` or `candidate` the caller gives wins.
 - Both sides are always commits, so the diff never reads the main folder's working tree or index: `cached`, or a call that names neither a view nor both sides, is refused.
+- `filesWithoutEvidence` names each file changed between the two sides that the answer gives no symbols for, as `total` and `items` of `path`, `why` and what evidence is `missing`. It lists at most 40, files the graph never looked into first, and is absent when there is none. Prose and images are left out. A file the graph skips now is named even when its old symbols are listed as removed. A skip does not prove that the file is a build artifact: [the review procedure](../../prompts/skills/tmb-review/references/code-review.md) says what evidence does. The values of `why`:
+
+  | `why` | The file |
+  |---|---|
+  | `minified`, `too_large` | Skipped on purpose |
+  | `unreadable` | Could not be read; `error` gives the reason |
+  | `left_out` | Left out of the graph by rule, such as a vendored or a generated file |
+  | `language_not_read` | In a language the graph does not read |
+  | `symbols_cut` | Has symbols, which the answer's cut lists may hold: ask again with its path in `paths` |
+  | `no_named_symbol` | Read, and holds no named symbol |
+  | `symbols_unchanged` | Read, and none of its symbols changed |
 - The diff layers go into the repo's graph file, [`.code-graph/graph.db`](../architecture/ENGINE.md#where-a-repos-code-graph-lives). Its folder ignores itself in git, so it never shows as a change.
 
 **A tool's name starts with the thing it acts on, in full words.** `issue_note` adds a note to an issue, and `code_graph_scope` reads the code graph. Edge cases:

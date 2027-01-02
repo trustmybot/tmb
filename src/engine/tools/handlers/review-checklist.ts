@@ -49,7 +49,7 @@ function itemsAfter(last: Review | undefined, docsOnly: boolean): ReviewItem[] {
     // This round's range starts at the last verdict, so only these items reach what that round did not judge.
     ...leftUndone.map(({ text }) => ({ text: `Left undone by the last fail, to finish over the range it names: ${text}`, carried: text })),
     ...(docsOnly ? [] : own(
-      "The callers and tests of each changed symbol found through the code graph and read",
+      "The callers and tests of each changed symbol found through the code graph and read; for each file in filesWithoutEvidence, the evidence the review procedure names instead",
       "In a deep review: how the branch's tasks meet looked at, as a shape, a rule or a state one changed and another relies on",
       "Each risk looked for where the diff reaches it: security, performance, tests, special-casing, changed expectations, edge cases, files outside the spec",
     )),

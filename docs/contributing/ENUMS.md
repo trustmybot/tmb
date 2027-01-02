@@ -860,6 +860,7 @@ Symbol and edge kinds are the one contract every language of the code graph meet
 | Why the record did not open | `missing`, `unreadable`, `unwritable`, `newer` | `src/engine/record/open.ts` |
 | `tmb doctor` check status | `ok`, `warn`, `fail` | `src/cli/commands/doctor/types.ts` |
 | Feedback program setting | `on`, `off` | `src/engine/feedback/setting.ts` |
+| Why `code_graph_diff` gives a changed file no symbols | `minified`, `too_large`, `unreadable`, `left_out`, `language_not_read`, `symbols_cut`, `no_named_symbol`, `symbols_unchanged` | `src/engine/tools/handlers/code-graph-passthrough.ts` |
 | Stall judgment | `slow`, `quiet`, `unknown` | `src/engine/session/stalled-runs.ts` |
 
 ## How to add a new ENUM value
