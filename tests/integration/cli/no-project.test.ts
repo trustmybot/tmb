@@ -12,7 +12,8 @@ import { TMB_HOOKS as ANTIGRAVITY_HOOKS } from "../../../src/adapters/antigravit
 import { TMB_HOOKS as CLAUDE_CODE_HOOKS } from "../../../src/adapters/claude-code/settings.ts";
 import { TMB_HOOKS as CODEX_HOOKS } from "../../../src/adapters/codex/hooks-json.ts";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
-import { OPEN_WORK_HEADING, projectDbPath } from "../../../src/engine/index.ts";
+import { OPEN_WORK_HEADING, projectDbPath, version } from "../../../src/engine/index.ts";
+import { SERVER_ICONS } from "../../../src/engine/tools/server-icons.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
@@ -122,7 +123,7 @@ for (const { id, hooks, nothing, toolCall } of HOSTS) {
       env.TMB_UPDATE_FILE = path.join(scratch, "installed-tmb");
       const before = contents(state);
       await withServer(id, folder, async (client) => {
-        expect(client.getServerVersion()?.name).toBe("tmb");
+        expect(client.getServerVersion()).toEqual({ name: "tmb", version, icons: SERVER_ICONS });
         expect(client.getInstructions()).toBeUndefined();
         expect(await toolNames(client)).toEqual([]);
         expect(contents(state)).toEqual(before);

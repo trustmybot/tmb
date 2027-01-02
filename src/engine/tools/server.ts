@@ -9,6 +9,7 @@ import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { CHANGE_CLAIM_TOOL, type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer, subagentClaimRefusal } from "./handlers/index.ts";
 import { currentInput, currentToolName, removedToolRefusal } from "./former-names.ts";
+import { SERVER_ICONS } from "./server-icons.ts";
 import { namesByToolCall, readToolCall, toolCallDefinition, type ToolCallRequest } from "./tool-call.ts";
 import { checkSessionStartInput, NOT_THE_MAIN_SESSION, SESSION_START_TOOL, sessionStartAnswer, sessionStartDefinition, type UnrunHooks, unrunHooksInstructions } from "./session-start.ts";
 import { TOOL_GROUP_KEY } from "../graph/index.ts";
@@ -487,7 +488,7 @@ export function toolServer(session: ToolSession, version: string, codeGraph: str
   // The low-level Server, not McpServer: each tool keeps its own JSON Schema and its own refusals,
   // which McpServer would validate first.
   const instructions = session.instructions();
-  const server = new EngineServer({ name: SERVER_NAME, version }, {
+  const server = new EngineServer({ name: SERVER_NAME, version, icons: SERVER_ICONS }, {
     capabilities: { tools: {} },
     ...(instructions === undefined ? {} : { instructions }),
   }, codeGraph);
@@ -498,7 +499,7 @@ export function toolServer(session: ToolSession, version: string, codeGraph: str
 
 /** An MCP server for a folder with no tmb project: it lists no tool and sends no instructions. */
 function emptyToolServer(version: string): Server {
-  const server = new Server({ name: SERVER_NAME, version }, { capabilities: { tools: {} } });
+  const server = new Server({ name: SERVER_NAME, version, icons: SERVER_ICONS }, { capabilities: { tools: {} } });
   server.setRequestHandler("tools/list", async () => ({ tools: [] }));
   server.setRequestHandler("tools/call", async (request) => {
     throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${request.params.name}`);

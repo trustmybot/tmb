@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { call, callAnswer, connect, env, human, newGitProject, openScratch, removeScratch, tmb, TOOLS, writeBaseBranch } from "./entry-points-harness.ts";
-import { runningName } from "../../../src/engine/index.ts";
+import { runningName, version } from "../../../src/engine/index.ts";
+import { SERVER_ICONS } from "../../../src/engine/tools/server-icons.ts";
 
 setDefaultTimeout(30_000);
 
@@ -19,7 +20,7 @@ describe("tool server", () => {
     writeBaseBranch(project);
     const client = await connect(project);
     try {
-      expect(client.getServerVersion()?.name).toBe("tmb");
+      expect(client.getServerVersion()).toEqual({ name: "tmb", version, icons: SERVER_ICONS });
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOLS].sort());
       for (const tool of tools) {
