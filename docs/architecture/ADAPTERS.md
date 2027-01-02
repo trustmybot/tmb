@@ -219,10 +219,10 @@ The tool server's front also writes the session into its own lease: at its start
 
 - **Example 1.** Claude Code starts tmb's tool server for a session. The adapter reads the session id from the environment, and every call is recorded under it.
 - **Example 2.** Codex starts tmb's tool server with no session in its environment. The first tool call carries the session id in its metadata. The adapter reads it there, and that call and each later one are recorded under it.
-- **Example 3.** Antigravity starts tmb's tool server with no session in its environment; its lease names none until the first tool call arrives. That call's metadata names the root conversation, the front adds it to the lease once, and the dashboard reads that session as live by its connection.
+- **Example 3.** Antigravity starts tmb's tool server with no session in its environment; its lease names none until the first tool call arrives. That call's metadata names the root conversation, the front adds it to the lease once, and the dashboard reads that session as live by its connection, unless [the chat is open in another project](COMMUNICATION.md#a-chat-is-open-in-one-project-at-a-time).
 - **Example 4.** The user clears a Claude Code conversation. The tool server runs on with the id of its start, which now stands for [the session that carries that one on](COMMUNICATION.md#3-every-session-has-a-name). The adapter tells the engine that the one session ended, and the other started, by a clear.
 - **Edge case 1.** A host gives the id in neither place. The adapter names no source, and tmb cannot tie a call to a session of the host.
-- **Edge case 2.** A call's metadata names another session than the one before it, on the same server. The server records each call under the id that call carries, and the front adds each session to the server's lease and keeps every one until the server ends; a closed conversation on a server still running therefore reads as live.
+- **Edge case 2.** A call's metadata names another session than the one before it, on the same server. The server records each call under the id that call carries, and the front adds each session to the server's lease and keeps every one until the server ends; a closed conversation on a server still running therefore reads as live, except one that [moved to another project](COMMUNICATION.md#a-chat-is-open-in-one-project-at-a-time).
 
 ## The conversation a session belongs to
 
