@@ -165,7 +165,7 @@ function currentNamesIn(text: string, target?: { projectDir: string; host: strin
   const reviewPath = (value: string, name: string, context: "prose" | "markdown" | "code") => {
     if (keptReviews.has(name)) return value;
     const rest = value.slice(value.indexOf("/") + 1);
-    const file = rest.split(/[?#]/u, 1)[0]!;
+    const file = rest.split(context === "markdown" ? /\\?[?#]/u : /[?#]/u, 1)[0]!;
     const bare = context === "prose" ? file.replace(/[.,;:!]+$/u, "") : file;
     const normalized = context === "markdown" ? unescapeMarkdown(bare) : bare.replace(/\\\./gu, ".");
     if (name === "tmb-doc-review" && keptRefs.includes(normalized)) return value;

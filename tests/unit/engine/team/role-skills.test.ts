@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, plannerRole, type Store, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
-import { createdSubagentRole, detachRoleFromProjectSkills, projectSkillsOf, registerSkillFile, roleSkillsText, SUBAGENT_ROLES } from "../../../../src/engine/team/index.ts";
+import { adapter as codex } from "../../../../src/adapters/codex/index.ts";
+import { createdSubagentRole, plannerReviewRoutes, detachRoleFromProjectSkills, projectSkillsOf, registerSkillFile, roleSkillsText, SUBAGENT_ROLES } from "../../../../src/engine/team/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { usingStore } from "../../../lib/record.ts";
 
@@ -219,3 +220,16 @@ test("keeps escaped custom review destinations and unrelated text intact", () =>
   const role = withStore((store) => store.listRoles().find(({ name }) => name === "designer")!);
   expect(createdSubagentRole({ ...role, prompt }, { projectDir: project, host }).prompt).toStartWith(prompt + "\n");
 });
+
+test("a directory in place of the review skill blocks review without throwing", () => {
+  mkdirSync(codex.parts.skillFiles.filePath(project, "tmb-review"), { recursive: true });
+  expect(plannerReviewRoutes(project, codex.id, plannerRole)).toContain("Review skill conflict");
+});
+
+for (const suffix of [String.raw`\?view=source#notes`, String.raw`\#notes`]) {
+  test(`migrates review links with escaped suffix ${suffix}`, () => {
+    const role = withStore((store) => store.listRoles().find(({ name }) => name === "designer")!);
+    expect(createdSubagentRole({ ...role, prompt: `[doc](tmb-doc-review/SKILL.md${suffix})` }).prompt)
+      .toStartWith(`[doc](tmb-review/references/doc-review.md${suffix})\n`);
+  });
+}

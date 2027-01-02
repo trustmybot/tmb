@@ -224,12 +224,25 @@ export class SkillFiles extends MarkedFiles<Skill> {
   /** Undefined for a normal install. On a collision only unedited shipped procedures can stand in for the Reviewer. */
   reviewFallback(projectDir: string, review: Skill): string[] | undefined {
     const replacement = this.filePath(projectDir, review.name);
-    if ((!existsSync(replacement) || (this.isOurs(replacement) && !this.isEdited(replacement))) &&
-        this.ownedReferences(projectDir, review).length === (review.references?.length ?? 0)) return undefined;
+    try {
+      const folder = lstatSync(path.dirname(replacement), { throwIfNoEntry: false });
+      if (!folder) return undefined;
+      if (folder.isDirectory()) {
+        const main = lstatSync(replacement, { throwIfNoEntry: false });
+        if ((!main || (main.isFile() && this.isOurs(replacement) && !this.isEdited(replacement))) &&
+            this.ownedReferences(projectDir, review).length === (review.references?.length ?? 0)) return undefined;
+      }
+    } catch {
+      // An unreadable replacement is a collision. Only verified former skills can stand in.
+    }
     return FORMER_REVIEWS.filter((name) => {
       const file = this.filePath(projectDir, name);
-      return lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isDirectory() &&
-        lstatSync(file, { throwIfNoEntry: false })?.isFile() && this.isOurs(file) && !this.isEdited(file);
+      try {
+        return lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isDirectory() &&
+          lstatSync(file, { throwIfNoEntry: false })?.isFile() && this.isOurs(file) && !this.isEdited(file);
+      } catch {
+        return false;
+      }
     });
   }
 
