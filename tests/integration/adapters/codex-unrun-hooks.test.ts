@@ -7,12 +7,15 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CodexAdapter } from "../../../src/adapters/codex/index.ts";
+import { CODEX_POSTS_HOOK, type HookName, isTmbHookCommand } from "../../../src/adapters/codex/hooks-json.ts";
 import { HOOKS_LIST_TIMEOUT_MS } from "../../../src/adapters/codex/hooks-trust.ts";
+import { HookCommand } from "../../../src/cli/commands/hook.ts";
+import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { handleEvent, localSessionEnvironment, roleStartEnvironment } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { CLI, tmbProcesses, type ToolResult } from "../../lib/tmb-processes.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
-import { type AppServer, runs, sessionStartHook, writeCodex } from "../../lib/app-server-fixtures.ts";
+import { type AppServer, type ListedHook, runs, sessionStartHook, tmbHooks, writeCodex } from "../../lib/app-server-fixtures.ts";
 import { installStandIn, readEngines, SESSION_PROGRAM, until } from "../../unit/cli/updates/front-helpers.ts";
 
 setDefaultTimeout(30_000);
@@ -20,6 +23,9 @@ setDefaultTimeout(30_000);
 const TOOL = "session_start";
 const PLANNER = "You are bro, the planner";
 const UNTRUSTED = [sessionStartHook("untrusted")];
+const SKIPS = "Codex skips hooks of tmb's";
+/** All of tmb's hooks as trusted, the one named `name` changed by `as`. */
+const trustedBut = (name: HookName, as: Partial<ListedHook>): ListedHook[] => tmbHooks("trusted").map((hook) => (isTmbHookCommand(hook.command, name) ? { ...hook, ...as } : hook));
 const metaOf = (session: string, thread = session) => ({ sessionId: session, threadId: thread, "x-codex-turn-metadata": { thread_source: thread === session ? "user" : "subagent", model: "gpt-6-luna" } });
 
 describe.skipIf(process.platform === "win32")("tmb mcp where Codex may not run tmb's hooks", () => {
@@ -84,7 +90,7 @@ describe.skipIf(process.platform === "win32")("tmb mcp where Codex may not run t
     expect(isError).toBe(false);
     const [first, ...rest] = text.split("\n\n");
     expect(first).toStartWith("Tell the user in your first answer: Codex is not running tmb's hooks");
-    expect(first).toContain(`run \`codex\` in the project folder, ${step}, then start a new session; an app restart is not needed.`);
+    expect(first).toContain(`run \`codex\` in the project folder, ${step}, then archive and restore each chat already open, or start a new one; an app restart is not needed.`);
     expect(rest.join("\n\n")).toContain(PLANNER);
     expect(text).toContain("## Open work in the record");
     expect(record.store.sessionOf("codex", "thread-1")).toMatchObject({ role: "planner", endedAt: null });
@@ -133,6 +139,101 @@ describe.skipIf(process.platform === "win32")("tmb mcp where Codex may not run t
     }
     expect(record.store.sessionOf("codex", "thread-1")).toBeNull();
     expect((await start(client, metaOf("thread-1"), { nonsense: 1 })).text).toContain("does not take nonsense");
+  });
+
+  describe("at a start that Codex's own hook answers", () => {
+    const savedPath = process.env.PATH;
+    afterEach(() => void (process.env.PATH = savedPath));
+
+    /** A tmb-dev installed on macOS, with which BoToB comes. */
+    class WithBotob extends Runtime {
+      override doctorEnvironment(cwd: string) {
+        return { ...super.doctorEnvironment(cwd), installed: "/bin/tmb-dev", program: { name: "tmb-dev", channel: "dev" } } as ReturnType<Runtime["doctorEnvironment"]>;
+      }
+    }
+
+    /** The start text of a new chat where Codex answers as `server`, and how often it was asked. */
+    async function startText(server: AppServer, { env = {}, Kind = Runtime, platform = "darwin" }: { env?: NodeJS.ProcessEnv; Kind?: typeof Runtime; platform?: string } = {}) {
+      const { starts } = writeCodex(path.join(bin, "codex"), server);
+      process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+      new CodexAdapter().parts.userWide.register(record.dir, [process.execPath, CLI]);
+      const [said, failed]: [string[], string[]] = [[], []];
+      const into = (texts: string[]) => ({ write: (text: string) => texts.push(text) > 0, isTTY: false });
+      const event = { session_id: "thread-1", hook_event_name: "SessionStart", source: "startup", cwd: record.dir, transcript_path: path.join(bin, "rollout.jsonl") };
+      const ports = {
+        env: envWith({ HOME: bin, ...env }), stdin: { isTTY: false }, stdout: into(said), stderr: into(failed), execPath: process.execPath, pid: process.pid, ppid: process.ppid, platform,
+        cwd: () => record.dir, main: Bun.main, readStdin: async () => JSON.stringify(event), once: () => undefined, exit: () => undefined,
+      } as unknown as ProcessPorts;
+      expect(await new HookCommand(new Kind(ports), { spawn: () => 7 }).run(["session-start", "--host", "codex"])).toBe(0);
+      expect(failed).toEqual([]);
+      return { text: said.join(""), asked: starts().length };
+    }
+    const FIX = 'To fix it: run `codex` in the project folder, choose "Trust all and continue", then archive and restore each chat already open, or start a new one; an app restart is not needed. Only the user can trust them; never do it for them.';
+    const lineOf = (events: string, missing: string) => `Tell the user once: ${SKIPS} that the user has not trusted as they are now, at ${events}. Until they are trusted, ${missing}. ${FIX}`;
+    const POSTS = "BoToB group posts and the text of waiting BoToB messages do not reach the chat";
+    const NOT_RUN = "tmb's hooks at those events do not run";
+    const untrusted = { trustStatus: "untrusted" };
+
+    test.each<[string, AppServer, Parameters<typeof startText>[1], string]>([
+      ["the hook for group posts, where BoToB comes with tmb", trustedBut(CODEX_POSTS_HOOK, untrusted), { Kind: WithBotob }, lineOf("UserPromptSubmit", POSTS)],
+      ["that hook on a system without BoToB", trustedBut(CODEX_POSTS_HOOK, untrusted), { Kind: WithBotob, platform: "linux" }, lineOf("UserPromptSubmit", NOT_RUN)],
+      ["that hook with a tmb that brings no BoToB", trustedBut(CODEX_POSTS_HOOK, untrusted), {}, lineOf("UserPromptSubmit", NOT_RUN)],
+      ["the other hook of the same event", trustedBut("user-prompt-submit", untrusted), { Kind: WithBotob }, lineOf("UserPromptSubmit", NOT_RUN)],
+      ["a changed one", trustedBut("stop", { trustStatus: "modified" }), { Kind: WithBotob }, lineOf("Stop", NOT_RUN)],
+    ])("has the planner tell of %s", async (_, server, options, line) => {
+      const { text } = await startText(server, options);
+      expect(text).toContain(PLANNER);
+      expect(text.split(line)).toHaveLength(2);
+      expect(text.split(SKIPS)).toHaveLength(2);
+    });
+
+    test.each<[string, AppServer]>([
+      ["every hook is trusted", tmbHooks("trusted")],
+      ["the user turned the hook for group posts off", trustedBut(CODEX_POSTS_HOOK, { enabled: false })],
+      ["Codex fails", "fails"],
+    ])("says nothing of it when %s", async (_, server) => {
+      const { text, asked } = await startText(server, { Kind: WithBotob });
+      expect(text).toContain(PLANNER);
+      expect(text).not.toContain(SKIPS);
+      expect(asked).toBe(1);
+    });
+
+    test("goes on without it when Codex hangs, before doctor's longer limit", async () => {
+      const from = Date.now();
+      const { text, asked } = await startText("hangs", { Kind: WithBotob });
+      expect(Date.now() - from).toBeLessThan(HOOKS_LIST_TIMEOUT_MS);
+      expect(text).toContain(PLANNER);
+      expect(text).not.toContain(SKIPS);
+      expect(asked).toBe(1);
+    });
+
+    test.each<[string, NodeJS.ProcessEnv]>([
+      ["nobody can answer", { TMB_UNATTENDED: "1" }],
+      ["tmb started for a role", roleStartEnvironment({ line: "agent=designer", id: "start-1" })],
+    ])("asks nothing in a session that %s", async (_, env) => {
+      const { text, asked } = await startText(tmbHooks("untrusted"), { Kind: WithBotob, env });
+      expect(text).not.toContain(SKIPS);
+      expect(asked).toBe(0);
+    });
+
+    test("says nothing of it where Codex is the project's reviewer", async () => {
+      record.set("host_roles", { codex: "reviewer" });
+      expect((await startText(tmbHooks("untrusted"), { Kind: WithBotob })).text).not.toContain(SKIPS);
+    });
+  });
+
+  test.each<[string, AppServer]>([
+    ["untrusted", tmbHooks("untrusted")],
+    ["turned off while another one is untrusted", tmbHooks("trusted", { Stop: "untrusted" }).map((hook) => (isTmbHookCommand(hook.command, "session-start") ? { ...hook, enabled: false } : hook))],
+  ])("session_start, with the start hook %s, tells only that the hooks do not run", async (_, server) => {
+    const { starts } = writeCodex(path.join(bin, "codex"), server);
+    new CodexAdapter().parts.userWide.register(record.dir, [process.execPath, CLI]);
+    const { isError, text } = await start(await connect(envWith()), metaOf("thread-1"));
+    expect(isError).toBe(false);
+    expect(text).toContain("Codex is not running tmb's hooks");
+    expect(text).toContain(PLANNER);
+    expect(text).not.toContain(SKIPS);
+    expect(starts()).toHaveLength(1);
   });
 
   test("a move to another build keeps the instructions' tool without asking codex again", async () => {

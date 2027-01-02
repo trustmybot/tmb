@@ -9,6 +9,8 @@ import { type HookEvent, type HookName, isSharedHookCommand, isTmbHookCommand, T
 
 /** How long Codex may take to list its hooks, its start included; it took 0.4 s on codex-cli 0.180.0. */
 export const HOOKS_LIST_TIMEOUT_MS = 3_000;
+/** The same at the start of a chat, which waits for the answer. */
+export const START_HOOKS_LIST_TIMEOUT_MS = 1_000;
 
 /** An event as `hooks/list` spells it: `sessionStart` for SessionStart. */
 const listedEvent = (event: HookEvent) => `${event[0]!.toLowerCase()}${event.slice(1)}`;

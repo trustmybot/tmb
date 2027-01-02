@@ -21,8 +21,8 @@ export type StartWay = {
   readonly greetWhere?: string;
 };
 
-/** Hooks of tmb's that the host does not run as the user has not trusted them, or the one for group posts as the user turned it off: the host's events they are wired at, each once, and what the user does, in words that follow "fix: ". */
-export type SkippedHooks = { readonly why: "untrusted" | "turned_off"; readonly events: readonly string[]; readonly fix: string };
+/** Hooks of tmb's that the host does not run as the user has not trusted them, or the one for group posts as the user turned it off: the host's events they are wired at, each once, whether the one for group posts is among them, and what the user does, in words that follow "fix: ". */
+export type SkippedHooks = { readonly why: "untrusted" | "turned_off"; readonly events: readonly string[]; readonly groupPosts: boolean; readonly fix: string };
 
 /** How to start the host in the project as it stands now, and the log's line on what the host answered when asked. */
 export type HostStart = { readonly ways: readonly StartWay[]; readonly said: string };
@@ -156,6 +156,8 @@ export type BotobGroupPosts = {
   readonly hook: string;
   /** The most UTF-8 bytes of posts one answer may hold, so that the host gives the model all of it. */
   readonly maxBytes: number;
+  /** The same hook gives the chat the text of its waiting BoToB messages too. Absent on a host whose chats get that from BoToB itself. */
+  readonly givesMessages?: true;
 };
 
 export type BotobHookEvidence = { event: "SessionStart" | "UserPromptSubmit"; hostSessionId: string; cwd: string; rollout: string };
@@ -303,10 +305,11 @@ export interface HostAdapter {
   /**
    * What keeps tmb's wired hooks in the project from running, one entry for each cause: those the user has not trusted as they are now, and the
    * hook of the group posts when it is trusted and turned off. None when nothing does, when the host is not wired here or not on this
-   * machine, or when it does not say in time. It asks the host itself, so it takes a few seconds at most. Never throws. Absent when the
+   * machine, or when it does not say in time. It asks the host itself, so it takes a few seconds at most, or about one
+   * with `atStart`, for the start of a chat that waits for it. Never throws. Absent when the
    * host needs no such trust.
    */
-  skippedHooks?(projectDir: string): Promise<SkippedHooks[]>;
+  skippedHooks?(projectDir: string, atStart?: boolean): Promise<SkippedHooks[]>;
   /**
    * The line of `wiringGaps`'s kind that names the hooks file acting in the project when it lacks the hook for group posts, as one an earlier
    * tmb wrote; null when the hook is there, the host is not wired here or the file cannot be read. Reads only. Never throws. Absent when

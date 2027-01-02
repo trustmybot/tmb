@@ -39,7 +39,8 @@ export const START_NOTES: readonly string[] = [
 ];
 /** Codex starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RESTART_HOST = "quit Codex and start it again in this folder";
-const NEW_SESSION = "then start a new session; an app restart is not needed.";
+/** An open chat runs a newly trusted hook only once it was archived and restored (seen in the desktop app, 2027-01-01). */
+const NEW_SESSION = "then archive and restore each chat already open, or start a new one; an app restart is not needed.";
 /** What the user does so that Codex, whose command line `command` opens, runs tmb's hooks. tmb never trusts them itself. */
 export const trustHooks = (command: string): string => `run \`${command}\` in the project folder, choose ${TRUST_CHOICE}, ${NEW_SESSION}`;
 /** The same for a hook the user trusted and turned off, about which Codex asks nothing at its start. */

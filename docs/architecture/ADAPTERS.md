@@ -45,7 +45,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Detect | Finds the host's program on the machine. |
 | Set up | Registers tmb's tool server with the host, writes the roles and the skills in the host's format, and wires the host's events to the engine. When the user runs init in a project; [Codex's tool server and events](#where-codex-finds-the-tool-server-and-the-hooks) are one entry for all projects. |
 | Share folders | Hands the host the project's shared folders, so every worktree the host makes links them from the main folder ([CONFIG.md](CONFIG.md#shared-folders-are-linked-not-installed)). Claude Code takes them as its own worktree-link setting, beside the user's own entries. The engine gives only the list and names no host key. |
-| Say when hooks do not run | Tells the tool server that the host does not run tmb's session start hook, what the user does about it, and what that hook would have been given; only Codex, whose app skips a hook unsaid ([Where Codex does not run tmb's hooks](#where-codex-does-not-run-tmbs-hooks)). Tells `tmb doctor` the events of the hooks the user has not trusted, and whether the user turned off the one for group posts, which it asks for only once BoToB has a group. Then it also names a hooks file that lacks that hook. |
+| Say when hooks do not run | Tells the tool server that the host does not run tmb's session start hook, what the user does about it, and what that hook would have been given; only Codex, whose app skips a hook unsaid ([Where Codex does not run tmb's hooks](#where-codex-does-not-run-tmbs-hooks)). Tells [the start of a chat](#when-codex-skips-only-other-hooks) and `tmb doctor` the events of the hooks the user has not trusted, and whether the one for group posts is among them or turned off. Doctor asks only once BoToB has a group. Then the adapter also names a hooks file that lacks that hook. |
 | Name what is left | Lists the steps only the user can take, such as trusting the project, and any wiring that is missing. |
 | Translate events | Turns a host event into the engine's neutral question, and the engine's allow or deny into the host's answer. |
 | Ask the user | Shows the questions of a command's [plan](COMMAND_PLAN.md) with the host's own question UI and hands back the answers: a question tool that the planner calls, on each of the three ([Questions reach the user the host's way](#questions-reach-the-user-the-hosts-way)). |
@@ -123,7 +123,7 @@ A subagent can share its main session's identifier. The conditional service path
 
 #### Group posts at a prompt
 
-**`tmb hook botob-posts` runs at the `UserPromptSubmit` of Claude Code and of Codex, and after tmb's checks BoToB's shared program writes the hook's answer itself.** On Claude Code that program takes the hook's place. On Codex tmb's native helper does, [as shown below](#group-posts-on-codex). What a user sees of it is in [COMMUNICATION.md](COMMUNICATION.md#group-posts-come-with-the-next-prompt). On Claude Code the checks run in this order, the cheap ones first, and each that fails ends the hook with no output and exit status 0:
+**`tmb hook botob-posts` runs at the `UserPromptSubmit` of Claude Code and of Codex, and after tmb's checks BoToB's shared program writes the hook's answer itself.** On Claude Code that program takes the hook's place. On Codex tmb's native helper does, [as shown below](#group-posts-on-codex). What a user sees of it, and that on Codex it brings waiting messages too, is in [COMMUNICATION.md](COMMUNICATION.md#group-posts-come-with-the-next-prompt). On Claude Code the checks run in this order, the cheap ones first, and each that fails ends the hook with no output and exit status 0:
 
 1. **The process.** The same as [for a registration](#an-optional-name-in-botob), with a well-formed session id from Claude Code's variable and [the BoToB folder](../flows/1_INSTALL.md#one-botob-folder-for-each-state-folder) this setup uses.
 2. **Groups.** A regular file `groups-in-use` in that folder, which BoToB makes before the first group exists. Without it no process is started, neither `ps` nor `btb`.
@@ -148,6 +148,7 @@ Then it runs as `btb group-unread --hook --max-bytes 9000`, with the variables o
 
 Then the helper takes the hook's place. It checks the handoff, the parent, the rollout, the approval and the program again, and starts `btb group-unread --hook --host codex --max-bytes 9000`.
 
+- **What the answer holds.** Group posts and [the text of waiting messages](COMMUNICATION.md#group-posts-come-with-the-next-prompt). BoToB decides on both, and tmb's checks are the same for them.
 - **The streams.** The program reads the same JSON as at a registration. It writes to the standard output that Codex gave the hook, so the helper never holds or cuts the answer. Its standard error is dropped.
 - **Two kinds of handoff.** One for posts carries its purpose and the number of bytes, and one for a registration has neither. The helper refuses each in the place of the other. tmb removes a handoff that nobody took when it writes the next one, after a minute.
 - **What the approval is bound to.** The project's folder and the real path of the helper, not the helper's contents. So a new version of the helper at that path needs no new approval, and whoever can write that path can use the approval.
@@ -272,7 +273,7 @@ An adapter gives the first as `startWays`, one or more ways to start the host, o
 
 1. **Ask.** Before it serves, `tmb mcp` has the adapter ask Codex itself: it starts `codex app-server`, calls `hooks/list` for the project, and looks at tmb's own session start hook alone. Not trusted, changed since it was trusted, disabled or not listed means that the hook does not run. The program is the `codex` command on the PATH, else the copy inside the ChatGPT desktop app on macOS, in `/Applications` or `~/Applications`; `tmb init` detects Codex by the same rule.
 2. **Name it.** The instructions tell the model that it is bro, the planner, or, where the project has Codex as its reviewer, that it is the reviewer, and to call `session_start` before it answers the first message, even a bare greeting. Codex passes about 300 characters of them to its current models, so they are at most 280.
-3. **Give the text.** `session_start` runs tmb's session start hook for the session the call names, so the record's session opens and the text and its [budget](#cold-start) are the hook's. A first paragraph has the planner tell the user that tmb's checks before a tool call do not run in this session, and how to trust the hooks: run the command init shows in the project folder and choose "Trust all and continue". Then a new session runs them; one opened before does not run them, and the app needs no restart. For a hook the user trusted and then turned off, Codex asks nothing, so the step is to turn it on in `/hooks` there. tmb never trusts them itself and writes no trust into Codex's config.
+3. **Give the text.** `session_start` runs tmb's session start hook for the session the call names, so the record's session opens and the text and its [budget](#cold-start) are the hook's. A first paragraph has the planner tell the user that tmb's checks before a tool call do not run in this session, and how to trust the hooks: run the command init shows in the project folder and choose "Trust all and continue". Then a new session runs them. One opened before runs them only once it was archived and restored, and the app needs no restart. For a hook the user trusted and then turned off, Codex asks nothing, so the step is to turn it on in `/hooks` there. tmb never trusts them itself and writes no trust into Codex's config.
 
 - **Example.** The user has the desktop app alone, runs `tmb init` and opens the project there. The planner calls `session_start`, says in its first answer that the hooks do not run and which command trusts them, and works on. After the user trusts them, a new session starts by the hook, and the tool is not listed.
 - **Edge case 1.** Codex fails, is too old to know `hooks/list`, or has not answered in 3 seconds. tmb ends it and serves as if the hooks run, since it cannot tell. The same holds when no Codex config tmb can see registers the server, as with a `CODEX_HOME` that Codex does not pass on.
@@ -280,6 +281,21 @@ An adapter gives the first as `startWays`, one or more ways to start the host, o
 - **Edge case 3.** tmb started the session for a role, or it is on a local model. The server does not ask and lists no `session_start`. Codex gives a tool server few environment variables, so the command of a role names the start's own under `mcp_servers.tmb.env_vars`.
 - **Edge case 4.** The session moves to another tmb build. The tool server's front asked once and hands the answer to each engine, so the tool stays and Codex is not asked again.
 - **Edge case 5.** [A session the Codex app starts for itself](#cold-start) is told by its hooks' input alone. A tool call says nothing of it that tmb knows, so if such a session calls `session_start`, it gets the planner's text.
+
+#### When Codex skips only other hooks
+
+**When Codex runs tmb's session start hook but skips another hook of tmb's as untrusted, the start text has the planner tell the user once.** An update of tmb can add or change one hook while the others stay trusted, and the desktop app says nothing of it. The hook asks Codex as above, and its line names:
+
+1. **The events** of the untrusted hooks.
+2. **What does not work.** When the hook for [group posts](#group-posts-on-codex) is among them and BoToB comes with this tmb on this system: BoToB group posts and the text of waiting BoToB messages do not reach the chat. Otherwise: tmb's hooks at those events do not run.
+3. **The fix,** in the same words as `session_start` and `tmb doctor`.
+
+- **When.** At every start of a planner's main chat, until the user trusts the hooks.
+- **Who gets no line.** A run in which nobody can answer, a session tmb started for a role, a subagent, a host set up as the reviewer, and a start through `session_start`, which already says that the hooks do not run.
+- **A hook the user turned off** is their choice, so the start says nothing of it. `tmb doctor` names it when it is the one for group posts.
+- **Time.** The start waits at most 1 second for Codex, which usually takes about 0.2. When Codex fails or takes longer, the chat starts without the line. Doctor waits up to 3 seconds.
+- **Example.** An update adds the hook for group posts, and the user works in the desktop app alone. The next chat's planner says that group posts and waiting messages do not reach the chat, and which command trusts the hook. The user trusts it, then archives and restores the chats that are open.
+- **Edge case.** The start that itself writes a new hook to the hooks file asks Codex before that, so it says nothing of the new one. The next start does.
 
 ## The session listener follows the host's session
 
