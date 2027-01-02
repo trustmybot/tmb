@@ -1,11 +1,12 @@
 // runCheck's environment: a check never sees tmb's handover variables or the host's names it is given,
 // matched whatever their case on Windows and exactly on POSIX.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runCheck, runChecks } from "../../../../src/engine/gates/index.ts";
 import { checkEnvironment } from "../../../../src/engine/gates/checks.ts";
+import { isProcessRunning, processStartedAt } from "../../../../src/engine/platform/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -98,4 +99,44 @@ test("on POSIX names are case-sensitive: a listed name set with a different case
   } finally {
     delete process.env[otherCase];
   }
+});
+
+describe.skipIf(process.platform === "win32")("what a check started ends with it", () => {
+  /** A runner that starts a worker in a process group of the worker's own, writes its id to worker.pid, and ends after `ms`. */
+  const runner = (ms: number) => {
+    writeFileSync(path.join(cwd, "runner.ts"), `
+      const worker = require("node:child_process").spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
+      worker.unref();
+      require("node:fs").writeFileSync("worker.pid", String(worker.pid));
+      setTimeout(() => process.exit(0), ${ms});
+    `);
+    return `"${process.execPath}" runner.ts`;
+  };
+  const cases = [
+    { what: "stopped at its limit", command: () => runner(60_000), limitMs: 3_000, status: "failed" },
+    { what: "stopped at its limit, the worker's parent gone before", command: () => `${runner(1_500)}; sleep 60`, limitMs: 4_000, status: "failed" },
+    { what: "that ended by itself", command: () => runner(1_500), limitMs: 20_000, status: "passed" },
+  ] as const;
+  for (const { what, command, limitMs, status } of cases) {
+    test(`a worker that left the group of a command ${what} is stopped, and a process the command did not start stays`, async () => {
+      const other = Bun.spawn(["sleep", "60"], { cwd });
+      try {
+        // A sandbox can refuse `ps`; only the command's own group is stopped then.
+        if (processStartedAt(other.pid) === null) return;
+        expect((await runCheck(command(), cwd, limitMs)).status).toBe(status);
+        expect(existsSync(path.join(cwd, "worker.pid"))).toBe(true);
+        expect(isProcessRunning(Number(readFileSync(path.join(cwd, "worker.pid"), "utf8")))).toBe(false);
+        expect(isProcessRunning(other.pid)).toBe(true);
+      } finally {
+        other.kill("SIGKILL");
+        await other.exited;
+      }
+    });
+  }
+
+  test("a process left in the group does not hold up a command that ended, and is stopped", async () => {
+    const result = await runCheck("sleep 60 & echo $! > worker.pid; echo done", cwd, 20_000);
+    expect(result).toMatchObject({ status: "passed", exitCode: 0, outputTail: "done\n" });
+    expect(isProcessRunning(Number(readFileSync(path.join(cwd, "worker.pid"), "utf8")))).toBe(false);
+  });
 });

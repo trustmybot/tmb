@@ -1,6 +1,7 @@
 // What the feature and task operations share: where they run, who may call them, and the
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
+import type { TestPlaces } from "../../gates/index.ts";
 import { type GithubGuardReader, type GithubRepo, hasNoCommit } from "../../platform/index.ts";
 import type { ActivityProbe, CommandPlans, ProjectConnections, Question, Questionnaire, QuestionUi, SessionNames } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
@@ -49,10 +50,12 @@ export type Asking = {
 /** `hostFamily` is the family of the host's own models, such as Claude, given by the entry point from the host's adapter; without it an entry whose agent's model is not known names no family. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
 /** `checkTimeoutMs` shortens a close check's and a check_dry_run command's limit, `prTestsTimeoutMs` each run of the pr_tests command; tests set them, and unset each keeps its own default. */
+/** `testPlaces` names another folder and number of places for the runs of a review's tests than this machine's; tests set it. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;
   prTestsTimeoutMs?: number;
+  testPlaces?: TestPlaces;
   unattended?: boolean;
   feedback?: FeedbackEnv;
   /** Reads one endpoint of GitHub, for the base branch's rules; without it the user's `gh` does. */

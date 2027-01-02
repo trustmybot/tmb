@@ -3,6 +3,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { takeTestPlace } from "../../../../../src/engine/gates/index.ts";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
 import type { GhResult, GithubGuardReader } from "../../../../../src/engine/platform/index.ts";
 import type { Actor, Panel, Review } from "../../../../../src/engine/record/index.ts";
@@ -739,6 +740,33 @@ describe("why the tests refused a review, in the next brief", () => {
     writeSetting(store, HUMAN, "pr_tests", { command: "sleep 10 && cp results.xml out.xml", report: "out.xml" });
     await asyncRefusal(() => featureBriefOnGraph(store, PLANNER, asked("standard"), { ...context(), prTestsTimeoutMs: 1000 }));
     expect((await readFresh()).tests!.refused).toEqual([{ strategy: "standard", at: TIME, problem: expect.stringContaining("stopped after the 1 s time limit") }]);
+  });
+
+  test("a run that waits for a place says since when and behind which runs, and the wait counts neither as its time nor to its limit", async () => {
+    await branch({ greets: "passed" }, { greets: "passed" });
+    const testPlaces = { folder: path.join(scratch, "places"), count: 1 };
+    const placed = { ...context(), testPlaces, prTestsTimeoutMs: 1_500 };
+    const read = async () => (await featureBriefOnGraph(store, PLANNER, { feature: FEATURE }, placed)) as FeatureBrief;
+    const theirs = await takeTestPlace(testPlaces, { project: "shop", branch: "feat/cart", feature: "theirs", limitMs: 60_000 });
+    const began = Date.now();
+    const opening = featureBriefOnGraph(store, PLANNER, asked("standard"), placed);
+    let freed = 0;
+    try {
+      await Bun.sleep(2_000);
+      const { tests } = await read();
+      expect(tests!.waiting).toEqual({ since: TIME, waitsFor: [{ project: "shop", branch: "feat/cart" }] });
+      expect(Date.parse(tests!.waiting!.since)).toBeGreaterThanOrEqual(began);
+      expect(tests!.means).toContain("waits for a place on this machine");
+      expect(store.listSuiteRuns(feature().id)).toEqual([]);
+      expect(runs()).toBe(0);
+    } finally {
+      freed = Date.now();
+      theirs.release();
+    }
+    expect(((await opening) as FeatureBrief).tests!.results).toMatchObject([{ passed: 1 }]);
+    const [recorded] = store.listSuiteRuns(feature().id);
+    expect(Date.parse(recorded!.startedAt)).toBeGreaterThanOrEqual(freed);
+    expect((await read()).tests).not.toHaveProperty("waiting");
   });
 
   test("a reason that cannot be written hides no refusal", async () => {

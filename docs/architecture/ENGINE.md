@@ -288,12 +288,13 @@ While this runs, a warning about such a gap says so in place of a command. After
 
 The skill files tmb ships follow the same table; a skill whose SKILL.md is kept as edited keeps its reference files as they are. The created agents' files and the skills the user approved are checked against the record at each session start ([4_EXTENDING.md](../flows/4_EXTENDING.md#the-record-is-checked-against-the-disk)). Planned (trustmybot/tmb#112): writing them, and published extension files, again from the record.
 
-**On the machine.** tmb is one program for every project, so its program and its state live outside any project. Each channel's program has its own, and one never touches another's. A host's entries in the user's own files are outside the project too: Claude Code's holds one entry per repo, and Codex's one entry that all channels' programs share, [set by the last init](#one-program-one-build-one-engine).
+**On the machine.** tmb is one program for every project, so its program and its state live outside any project. Each channel's program has its own, and one never touches another's; only the places for test runs below are shared. A host's entries in the user's own files are outside the project too: Claude Code's holds one entry per repo, and Codex's one entry that all channels' programs share, [set by the last init](#one-program-one-build-one-engine).
 
 | Where | Holds |
 |---|---|
 | The user's program folder | The program, under its channel's name. The installer adds the folder to PATH unless told not to. |
 | The program's state folder | Kept builds, the time and the outcome of the last look for an update, a marker per running session, an entry per [running dashboard](../flows/1_INSTALL.md#a-running-dashboard-moves-by-itself) with its project, port and build, the person's [settings](CONFIG.md#kept-per-machine-not-in-the-record), drafts of bug reports and the last error, the [downloaded code-graph](../flows/1_INSTALL.md#the-code-graph-command), and its language tools, their settings and its scratch folder |
+| `tmb-test-places`, beside the state folders and shared by all channels, such as `~/.local/state/tmb-test-places` | One small file per run of a review's tests that goes on or [waits for a place](../flows/3_WORKFLOW.md#feature-branch-review): its project folder's name, branch and processes. It goes when the run ends. |
 
 - **Edge case 2.** Only two things are deleted by themselves: older copies of code-graph, and, at each install, the old builds no running session uses ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)).
 - **Edge case 3.** tmb's own scratch files go to the system's temp folder and are removed when the step ends. code-graph's type tools work in the state folder's `scratch` folder, which stays.

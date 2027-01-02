@@ -5,6 +5,7 @@
 // name is the installed file's, so the same build installed under two names is two programs.
 import { homedir } from "node:os";
 import path from "node:path";
+import { isTestRun } from "./project-dir.ts";
 import { version } from "./version.ts";
 
 export const CHANNELS = ["dev", "rc", "stable"] as const;
@@ -147,4 +148,13 @@ export function programStateDir(name: string, env: NodeJS.ProcessEnv = process.e
   const home = env.HOME || env.USERPROFILE || homedir();
   const root = platform === "win32" ? env.LOCALAPPDATA || path.join(home, "AppData", "Local") : env.XDG_STATE_HOME || path.join(home, ".local", "state");
   return path.join(root, name);
+}
+
+/**
+ * Where the review test runs of this machine wait for one another: one folder per user beside the programs' state folders,
+ * which every channel shares, whatever TMB_STATE_DIR names for one. A test run keeps its own, in its state folder.
+ */
+export function testPlacesDir(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): string {
+  if (isTestRun(env)) return path.join(programStateDir(programName("stable"), env, platform), "test-places");
+  return path.join(path.dirname(programStateDir(programName("stable"), { ...env, TMB_STATE_DIR: undefined }, platform)), "tmb-test-places");
 }

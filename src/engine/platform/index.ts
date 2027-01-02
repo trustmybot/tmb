@@ -7,7 +7,7 @@ export { fetchedRefs, ghApi, type GhResult, type GithubRepo, githubRepoOf, issue
 export { hasKeyShape, REMOVED, withoutCredentials, withoutKeys } from "./key-shapes.ts";
 export { bareIdRefusal, createIdFactory, findBareIds, isId, newId } from "./ids.ts";
 export { INIT_CONFLICTS_LOG_NAME, isTestRun, PROJECT_DIR_NAME, TEST_FLAG_ENV } from "./project-dir.ts";
-export { BOTOB_COMMAND, type Channel, channelOf, CHANNELS, isCompiledEntry, namingProgram, type Program, programName, programOf, programOfCommand, programStateDir, runningName, runningProgram, runningProgramOf, upgradeAdvice } from "./program.ts";
+export { BOTOB_COMMAND, type Channel, channelOf, CHANNELS, isCompiledEntry, namingProgram, type Program, programName, programOf, programOfCommand, programStateDir, runningName, runningProgram, runningProgramOf, testPlacesDir, upgradeAdvice } from "./program.ts";
 export { similarNames, typingDistance } from "./similar-names.ts";
 export { version, versionLine } from "./version.ts";
 export { notWritableParts, unwritableOf } from "./writable.ts";
@@ -18,4 +18,5 @@ export { GH_TIMEOUT_MS } from "./github.ts";
 export { GIT_ENV, GIT_TIMEOUT_MS } from "./git.ts";
 export { isObject } from "./values.ts";
 export { isLocked, isProcessRunning, type LockHolder, processStartedAt, readLock, takeLock } from "./lock.ts";
+export { RunProcesses } from "./run-processes.ts";
 export { isProcessGone, type ProcessMark, processMarkOf, processStateOf, START_ROUNDING_MS } from "./process-mark.ts";

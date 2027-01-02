@@ -1,7 +1,7 @@
 // Runs a task's checks: each command in the platform shell, in the task's worktree, with a
 // time limit. Each distinct command gets a result, including the ones that never ran.
 import { spawn } from "node:child_process";
-import { withoutHandOverVariables } from "../platform/index.ts";
+import { type ProcessMark, RunProcesses, withoutHandOverVariables } from "../platform/index.ts";
 
 export const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 /** How much of a command's combined output is kept: the end, where the failure usually is. */
@@ -44,35 +44,40 @@ function keepTail(text: string): string {
   return text.length <= OUTPUT_TAIL_MAX ? text : text.slice(-OUTPUT_TAIL_MAX);
 }
 
-/** Stops the command and everything it started: on POSIX the command leads its own process group. */
-function stop(pid: number | undefined, kill: () => void): void {
-  try {
-    if (!IS_WINDOWS && pid !== undefined) process.kill(-pid, "SIGKILL");
-    else kill();
-  } catch {
-    // The process already ended.
-  }
-}
+/** How long a command that ended may leave its output open to what it started, such as a `tee` still writing. */
+const OUTPUT_LEFT_OPEN_MS = 2_000;
 
 /**
  * Runs one command in `cwd` through the platform shell; never rejects. The command gets tmb's
  * environment without tmb's own handover variables and `hostVariables`, the host's variables a
- * check must not inherit.
+ * check must not inherit. However it ends, every process it started has ended too before this
+ * resolves, one that left its process group included; on Windows a stop ends the shell alone.
+ * `onProcesses` gets the processes going, whenever they changed.
  */
-export function runCheck(command: string, cwd: string, timeoutMs: number = CHECK_TIMEOUT_MS, hostVariables: readonly string[] = []): Promise<CheckCommandResult> {
+export function runCheck(command: string, cwd: string, timeoutMs: number = CHECK_TIMEOUT_MS, hostVariables: readonly string[] = [], onProcesses?: (processes: readonly ProcessMark[]) => void): Promise<CheckCommandResult> {
   return new Promise((resolve) => {
     const startedAt = new Date().toISOString();
     let tail = "";
     let timedOut = false;
     let settled = false;
+    let leftOpen: NodeJS.Timeout | undefined;
+    const child = spawn(command, { cwd, env: checkEnvironment(hostVariables), shell: true, detached: !IS_WINDOWS, stdio: ["ignore", "pipe", "pipe"] });
+    const processes = IS_WINDOWS || child.pid === undefined ? null : RunProcesses.follow(child.pid, onProcesses);
+    let stopping: Promise<void> | undefined;
+    const stop = (): Promise<void> => (stopping ??= processes?.stop() ?? Promise.resolve());
+    const closeOutput = () => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
     const finish = (result: Omit<CheckCommandResult, "command" | "startedAt" | "endedAt" | "outputTail">) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve({ command, ...result, startedAt: result.status === "not_run" ? null : startedAt, endedAt: new Date().toISOString(), outputTail: tail });
+      clearTimeout(leftOpen);
+      const ended = { command, ...result, startedAt: result.status === "not_run" ? null : startedAt, endedAt: new Date().toISOString(), outputTail: tail };
+      void stop().then(() => resolve(ended));
     };
 
-    const child = spawn(command, { cwd, env: checkEnvironment(hostVariables), shell: true, detached: !IS_WINDOWS, stdio: ["ignore", "pipe", "pipe"] });
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding("utf8");
       stream.on("data", (chunk: string) => {
@@ -81,13 +86,19 @@ export function runCheck(command: string, cwd: string, timeoutMs: number = CHECK
     }
     const timer = setTimeout(() => {
       timedOut = true;
-      stop(child.pid, () => child.kill("SIGKILL"));
-      // A process that escaped the group may still hold the pipes open; stop waiting on them.
-      child.stdout.destroy();
-      child.stderr.destroy();
+      if (processes === null) child.kill("SIGKILL");
+      // A process that could not be stopped may still hold the pipes open; stop waiting on them.
+      void stop().then(closeOutput);
     }, timeoutMs);
 
     child.on("error", (error) => finish({ status: "not_run", exitCode: null, reason: `could not start: ${error.message}` }));
+    child.on("exit", () => {
+      if (timedOut || settled) return;
+      clearTimeout(timer);
+      leftOpen = setTimeout(() => void stop().then(() => {
+        if (!settled) leftOpen = setTimeout(closeOutput, OUTPUT_LEFT_OPEN_MS);
+      }), OUTPUT_LEFT_OPEN_MS);
+    });
     child.on("close", (code, signal) => {
       if (timedOut) finish({ status: "failed", exitCode: null, reason: `stopped after the ${Math.round(timeoutMs / 1000)} s time limit` });
       else if (code === 0) finish({ status: "passed", exitCode: 0 });

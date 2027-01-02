@@ -7,7 +7,7 @@ import { prTestsOf, readSettings, type TestSuite } from "../../workspace/index.t
 import { ASKED_REVIEWS, type AskedReview, REVIEW_STRATEGIES } from "./common.ts";
 import { BranchReading, TREE_OUTPUT_BYTES } from "./feature-branches.ts";
 import { docsOnlyAt } from "./review-brief.ts";
-import type { RefusedSuite, ReviewTests, SuiteResult } from "./review-inputs.ts";
+import type { RefusedSuite, ReviewTests, SuiteResult, WaitingTests } from "./review-inputs.ts";
 
 /** A suite of the project's `pr_tests`, with the strategy that adds it. */
 export type ReviewSuite = TestSuite & { strategy: AskedReview };
@@ -41,6 +41,7 @@ const DOCS_ONLY = "This branch changes only docs, prompts, skills or images, so 
 const NONE_FOR_THIS = "The project names no tests for this review in its setting pr_tests, so none ran for it.";
 const NO_CLEAN_RESULT = " Those in noCleanResult have no accepted test result at this tip.";
 const REFUSED = " Those in refused stopped the last opening at this tip: fix them in a task, or open the review again to try a flaky one.";
+const WAITING = " A run of this branch's tests waits for a place on this machine since the time in waiting, behind the runs of the projects and branches in waitsFor. It starts by itself and its time limit begins then, so do not open the review again.";
 const SKIPPED_ON_BASE = " Those in failingSkippedOnBase fail at the tip and were skipped on the base, so the comparison cannot say whether the branch broke them.";
 const FLAKY = " Those in flaky failed at the tip and passed when tmb ran their files again there, so they count as passed.";
 const NOT_OPENED =
@@ -83,9 +84,10 @@ function refusedSuite(strategy: AskedReview, { at, failed = [], missing = [], pr
 
 /**
  * The review's tests as the brief shows them at `tip`, against `base`, the commit of the base branch the tip holds: every
- * suite with a clean summary there. `open` requires an accepted result for each suite of that review.
+ * suite with a clean summary there. `open` requires an accepted result for each suite of that review. `waiting` is the run
+ * of the branch's tests that waits for a place on this machine, when one does.
  */
-export function reviewTestsAt(store: Store, dir: string, feature: Feature, strategy: AskedReview, tip: string, base: string, reading: BranchReading = new BranchReading(store, dir, feature, tip), readResult: (file: string, suite: ReviewSuite) => CleanResult | null = acceptedPrTestResult): { open: boolean; tests: ReviewTests } {
+export function reviewTestsAt(store: Store, dir: string, feature: Feature, strategy: AskedReview, tip: string, base: string, reading: BranchReading = new BranchReading(store, dir, feature, tip), readResult: (file: string, suite: ReviewSuite) => CleanResult | null = acceptedPrTestResult, waiting: WaitingTests | null = null): { open: boolean; tests: ReviewTests } {
   if (docsOnlyAt(store, dir, feature, tip, reading)) return { open: true, tests: { results: [], noCleanResult: [], noTestsSet: [], means: DOCS_ONLY } };
   const suites = suitesOfReview(store, dir, feature, ASKED_REVIEWS.at(-1)!, tip, reading);
   const noTestsSet = ASKED_REVIEWS.filter((each) => stricterReview(each, strategy) === strategy && !suites.some((suite) => suite.strategy === each));
@@ -142,7 +144,8 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
     baseNotRunNote(strategiesOf((result) => result.baseNotRun === true && !noneReached(result))),
     noCleanResult.length === 0 ? "" : NO_CLEAN_RESULT,
     refused.length === 0 ? "" : REFUSED,
+    waiting === null ? "" : WAITING,
     noTestsSetNote(noTestsSet),
   ].join("");
-  return { open, tests: { results, noCleanResult, ...(refused.length > 0 ? { refused } : {}), noTestsSet, means } };
+  return { open, tests: { results, noCleanResult, ...(refused.length > 0 ? { refused } : {}), ...(waiting === null ? {} : { waiting }), noTestsSet, means } };
 }

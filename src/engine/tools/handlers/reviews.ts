@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
-import { acceptedPrTestFile, acceptedPrTestResult, type CleanResult, comparePrTests, dropPrTestRefusal, keepAcceptedPrTestResult, keepPrTestRefusal, keptCleanResult, PR_TESTS_TIMEOUT_MS, type PrTestRefusal, type PrTestRunContext, prTestRunContexts, refusedPrTestFile, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
+import { acceptedPrTestFile, acceptedPrTestResult, type CleanResult, comparePrTests, dropPrTestRefusal, type HeldPlace, keepAcceptedPrTestResult, keepPrTestRefusal, keptCleanResult, machineTestPlaces, PR_TESTS_TIMEOUT_MS, type PrTestRefusal, type PrTestRunContext, prTestRunContexts, refusedPrTestFile, regressionsText, runTestSuite, type SuiteRun, takeTestPlace, waitingForPlace } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Panel, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, type LocalMerge, PANEL_REVIEW, type AskedReview } from "./common.ts";
@@ -43,6 +43,7 @@ import {
   reviewRecordSchema,
   summaryOf,
   type WaiveResult,
+  type WaitingTests,
 } from "./review-inputs.ts";
 import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
@@ -180,7 +181,7 @@ export class FeatureReviewService {
     // A reviewer opens nothing, so what it asks for counts for no tests: its brief goes by the recorded strategy.
     const strategy = asked.review !== undefined && opensReviews(actor) ? stricterReview(asked.review, brief.review.value) : brief.review.value;
     const testsOf = (value: AskedReview) => reviewTestsAt(store, featureRepo, named, value, brief.tip, brief.mergeBase, reading, (file, suite) =>
-      opening && stricterReview(suite.strategy, strategy) === strategy ? this.acceptedTests.get(file) ?? null : acceptedPrTestResult(file));
+      opening && stricterReview(suite.strategy, strategy) === strategy ? this.acceptedTests.get(file) ?? null : acceptedPrTestResult(file), this.waitingTestsOf(named));
     const reviewTests = opening ? testsOf(strategy) : undefined;
     if (reviewTests?.open === false) {
       throw new HandlerError("refused", `the tests of ${named.name} have no clean result at ${brief.tip}, so ${REVIEW_NOT_OPENED.notDone}. The planner opens the review again`);
@@ -222,6 +223,12 @@ export class FeatureReviewService {
     const docs = docReviewOf(store, dir, reviewRange, brief.mergeBase, this.context);
     const start = hostStart !== null && review !== null ? { startOn: hostStart(brief.reviewLine, review.worktree, brief.review.value) } : spawnName === undefined ? {} : { spawnName };
     return { ...brief, ...checksOf(store, found, brief.tip), ...(takesReview(found) ? { tests } : {}), ...start, ...spawnHelp, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip, reading)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
+  }
+
+  /** The run of the branch's tests that waits for a place on this machine, as the brief shows it. */
+  private waitingTestsOf(feature: Feature): WaitingTests | null {
+    const waiting = writtenOrNull(() => waitingForPlace((this.context.testPlaces ?? machineTestPlaces()).folder, feature.id));
+    return waiting === null ? null : { since: new Date(waiting.since).toISOString(), waitsFor: waiting.waitsFor };
   }
 
   /** The `took` of the branch's newest review, for the brief and for the verdict's answer. */
@@ -495,7 +502,18 @@ export class FeatureReviewService {
     /** Whether the inputs are, or were at an earlier look in this call, others than the context names. */
     const inputsChanged = () => context.reuse && (changedBefore ||= this.prTestContexts(feature, dir, [suite], [tip, base])[0]!.scope !== context.scope);
     const changed = "the test environment or shared dependencies changed during the run";
-    const runAt = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
+    /** One run in its place on this machine. The place comes first, so that neither the time limit nor the recorded run holds the wait. */
+    const runAt = async (commit: string, named: TestSuite, onWait: (waits: boolean) => void): Promise<SuiteRun> => {
+      onWait(true);
+      const place = await takeTestPlace(this.context.testPlaces ?? machineTestPlaces(), { project: path.basename(this.context.projectDir), branch: feature.name, feature: feature.id, limitMs });
+      try {
+        onWait(false);
+        return await runInPlace(commit, named, place.holds);
+      } finally {
+        place.release();
+      }
+    };
+    const runInPlace = async (commit: string, named: TestSuite, onProcesses: HeldPlace["holds"]): Promise<SuiteRun> => {
       const worktree = path.join(this.context.projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `pr-tests-${shortTaskId(newId())}`);
       const added = addDetachedWorktree(dir, worktree, commit, shared);
       if ("problem" in added) return { problem: `git could not add a worktree at ${commit}: ${added.problem}` };
@@ -505,7 +523,7 @@ export class FeatureReviewService {
         const ended = (problem: string | null) => {
           if (runId !== null) writtenOrNull(() => this.store.endSuiteRun(by, feature.id, runId, problem));
         };
-        const ran = await runTestSuite(named, added.projectFolder, limitMs, this.context.hostCheckVariables).catch((error: unknown) => {
+        const ran = await runTestSuite(named, added.projectFolder, limitMs, this.context.hostCheckVariables, onProcesses).catch((error: unknown) => {
           ended(error instanceof Error ? error.message : String(error));
           throw error;
         });

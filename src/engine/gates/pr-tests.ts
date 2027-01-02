@@ -12,11 +12,12 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, opendirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import type { ProcessMark } from "../platform/index.ts";
 import { FAILURE_NAME_CHARS_MAX } from "../record/index.ts";
 import { FILES_IN_RETRY, LOCKFILES, type TestSuite } from "../workspace/index.ts";
 import { checkEnvironment, runCheck } from "./checks.ts";
 import { readSuitePrograms, TOOL_CACHE_FOLDERS } from "./suite-programs.ts";
-import { markCompared, runOnce, uncomparedRun, writeWhole } from "./suite-runs.ts";
+import { markCompared, type OnWait, runOnce, uncomparedRun, writeWhole } from "./suite-runs.ts";
 
 /** One test's outcome in a report: an error counts as failed. */
 export type TestOutcome = "passed" | "failed" | "skipped";
@@ -203,12 +204,12 @@ export type SuiteRun = (TestReport & { inputsChanged?: true }) | { problem: stri
  * Runs the pr_tests command in `folder` and reads its report there. A command that exits non-zero
  * is fine, since failing tests do that, and the run says so; a report that is missing or does not parse is a problem
  * naming the command's exit and output tail. A report already in the folder is removed first, so
- * an old one is never read as this run's.
+ * an old one is never read as this run's. `onProcesses` gets the processes of the run, as runCheck says.
  */
-export async function runTestSuite(prTests: TestSuite, folder: string, timeoutMs: number = PR_TESTS_TIMEOUT_MS, hostVariables: readonly string[] = []): Promise<SuiteRun> {
+export async function runTestSuite(prTests: TestSuite, folder: string, timeoutMs: number = PR_TESTS_TIMEOUT_MS, hostVariables: readonly string[] = [], onProcesses?: (processes: readonly ProcessMark[]) => void): Promise<SuiteRun> {
   const report = path.join(folder, prTests.report);
   rmSync(report, { force: true });
-  const result = await runCheck(prTests.command, folder, timeoutMs, hostVariables);
+  const result = await runCheck(prTests.command, folder, timeoutMs, hostVariables, onProcesses);
   const ran = `\`${prTests.command}\` ${result.exitCode === null ? (result.reason ?? "did not finish") : `exited ${result.exitCode}`}`;
   const tail = result.outputTail.trim() === "" ? "it printed nothing" : `its output ends:\n${result.outputTail}`;
   if (!existsSync(report)) return { problem: `${ran} and wrote no report at ${prTests.report}; ${tail}` };
@@ -692,7 +693,7 @@ async function regressedAlone(atTip: TestReport, existsAt: { tip: (file: string)
  * not clean on its own, its comparison can only refuse: with nothing found, the command runs from `base`, and that result
  * decides. For a suite with a `retry`, the failed tests' files alone run again at the tip, as retryAtTip says. With none
  * failing any more the tip is clean. Else, unless the base's outcomes are kept already, they run at the base too, where one
- * that passes or is absent refuses. Everything else is compared with the base's whole run. A run that another call has going is waited for, `limitMs` at most, the limit of one run.
+ * that passes or is absent refuses. Everything else is compared with the base's whole run. A run that another call has going is waited for, `limitMs` at most, the limit of one run, once it has a place.
  * From a run whose inputs changed on, the call shares and keeps nothing under its context, as with a command tmb cannot read.
  */
 export async function comparePrTests(
@@ -700,7 +701,7 @@ export async function comparePrTests(
   tip: string,
   base: string,
   folder: string,
-  runAt: (commit: string, suite: TestSuite) => Promise<SuiteRun>,
+  runAt: (commit: string, suite: TestSuite, onWait: OnWait) => Promise<SuiteRun>,
   fileExistsAtTip?: (file: string) => boolean,
   limitMs: number = PR_TESTS_TIMEOUT_MS,
   earlier: () => readonly string[] = () => [],
@@ -715,24 +716,25 @@ export async function comparePrTests(
     if (reuse) runContext = `${runContext ?? ""}:changed:${randomUUID()}`;
     reuse = false;
   };
-  const runToCompletion = async (commit: string, named: TestSuite): Promise<SuiteRun> => {
-    const result = await runAt(commit, named);
+  const runToCompletion = async (commit: string, named: TestSuite, onWait: OnWait): Promise<SuiteRun> => {
+    const result = await runAt(commit, named, onWait);
     if (!("problem" in result) && result.inputsChanged) leaveContext();
     return context !== undefined && !("problem" in result) && result.finished === false
       ? { problem: result.interruption ?? `\`${named.command}\` stopped before it finished` }
       : result;
   };
-  const runScoped = async (file: string, keepUncompared: boolean, kept: () => TestReport | null, run: () => Promise<SuiteRun>): Promise<SuiteRun> => {
-    if (!reuse) return run();
+  const runScoped = async (file: string, keepUncompared: boolean, kept: () => TestReport | null, run: (onWait: OnWait) => Promise<SuiteRun>): Promise<SuiteRun> => {
+    const unshared = () => run(() => {});
+    if (!reuse) return unshared();
     let own: SuiteRun | undefined;
-    const shared = await runOnce<TestReport>(file, limitMs, keepUncompared, kept, async () => {
-      own = await run();
+    const shared = await runOnce<TestReport>(file, limitMs, keepUncompared, kept, async (onWait) => {
+      own = await run(onWait);
       return reuse ? own : { problem: INPUTS_CHANGED };
     });
     if (own !== undefined) return own;
     if (!("problem" in shared) || shared.problem !== INPUTS_CHANGED) return shared;
     leaveContext();
-    return run();
+    return unshared();
   };
   const keptClean = () => reuse ? keptCleanResult(suite, tip, base, folder, fileExistsAtTip, runContext) : null;
   const acceptKept = () => {
@@ -750,7 +752,7 @@ export async function comparePrTests(
     };
     const tipFile = outcomesFile(folder, tip, prTests, runContext);
     const keptAtTip = () => uncomparedRun<TestReport>(tipFile) ?? (keptClean() !== null ? keptOutcomes(folder, tip, prTests, runContext) : null);
-    const first = await runScoped(tipFile, true, keptAtTip, () => runToCompletion(tip, prTests));
+    const first = await runScoped(tipFile, true, keptAtTip, (onWait) => runToCompletion(tip, prTests, onWait));
     if ("problem" in first) return { problem: first.problem, commit: tip };
     const { retry } = suite;
     // Another call kept it clean while this one waited: what its retry found stays as it is.
@@ -759,7 +761,7 @@ export async function comparePrTests(
       const again: TestSuite = { command: retryOf(suiteFor({ ...suite, command: retry! }, tip, buildsOn?.commit ?? base).command, files), report: suite.report };
       if (Buffer.byteLength(again.command) > RETRY_COMMAND_BYTES_MAX) return null;
       const commit = at === "tip" ? tip : base;
-      return settledBy(await runScoped(outcomesFile(folder, commit, again, runContext), false, () => null, () => runToCompletion(commit, again)));
+      return settledBy(await runScoped(outcomesFile(folder, commit, again, runContext), false, () => null, (onWait) => runToCompletion(commit, again, onWait)));
     };
     // cmd.exe does not read the quotes around the file names.
     const canRetry = retry !== undefined && process.platform !== "win32" && fileExistsAtTip !== undefined && fileExistsAtBase !== undefined;
@@ -783,8 +785,8 @@ export async function comparePrTests(
         return { regressions, missing: [], retried: true };
       }
     }
-    const atBase = await runScoped(outcomesFile(folder, base, prTests, runContext), false, keptAtBase, async () => {
-      const ran = await runToCompletion(base, prTests);
+    const atBase = await runScoped(outcomesFile(folder, base, prTests, runContext), false, keptAtBase, async (onWait) => {
+      const ran = await runToCompletion(base, prTests, onWait);
       if (!("problem" in ran)) keepOutcomes(folder, base, prTests, ran, undefined, runContext);
       return ran;
     });

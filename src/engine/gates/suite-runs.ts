@@ -7,24 +7,30 @@ import { type LockHolder, newId, processStartedAt, readLock, START_ROUNDING_MS, 
 
 /** Why a run gave nothing to compare. */
 type Problem = { problem: string };
-/** The run a lock names beside its process: when it began, and how long its suite may take. */
-type Running = { id: string; at: number; limitMs: number };
+/** The run a lock names beside its process: when it began, and how long its suite may take; `waits` while it waits for a place to run in (test-places.ts), which has no end of its own. */
+type Running = { id: string; at: number; limitMs: number; waits?: true };
+/** Told by a run that it waits for a place, and that it got one: its time limit starts then, for the calls that wait for it too. */
+export type OnWait = (waits: boolean) => void;
 /** What the last run gave. `uncompared` while no comparison has read it, so that a later call may still use it. */
 type LastRun<T> = { id: string; uncompared: boolean; result: T | Problem };
 
 /** How often a waiting call looks whether the run ended. */
 const POLL_MS = 100;
 /** How long past its limit a run may still be stopping before its lock counts as left. */
-const STOPPING_MS = 60_000;
+export const STOPPING_MS = 60_000;
 
 const lockOf = (file: string): string => `${file}.lock`;
 const lastOf = (file: string): string => `${file}.last`;
 
 /** Writes `value` as JSON whole, through a temp file, so a reader never meets half of it. */
 export function writeWhole(file: string, value: unknown): void {
+  writeWholeText(file, JSON.stringify(value));
+}
+
+function writeWholeText(file: string, text: string): void {
   mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(temp, JSON.stringify(value));
+  writeFileSync(temp, text);
   renameSync(temp, file);
 }
 
@@ -61,21 +67,22 @@ export function markCompared(file: string): void {
 /**
  * The result of one run of a suite, whose outcomes are kept at `file`: what `kept` finds; else that of a run going on,
  * once it ended; else that of `run`, called here. A run whose process is gone holds nobody up. A wait ends at the run's
- * own limit, with a problem. `keepUncompared` leaves the result for a later call to compare, should this one die.
+ * own limit, with a problem; while that run itself waits for a place, as it says through `OnWait`, the limit has not begun. `keepUncompared` leaves the result for a later call to compare, should this one die.
  */
-export async function runOnce<T extends object>(file: string, limitMs: number, keepUncompared: boolean, kept: () => T | null, run: () => Promise<T | Problem>): Promise<T | Problem> {
+export async function runOnce<T extends object>(file: string, limitMs: number, keepUncompared: boolean, kept: () => T | null, run: (onWait: OnWait) => Promise<T | Problem>): Promise<T | Problem> {
   // Read before `kept`, so a run that ends from here on is seen by one of the two.
   const seen = readLast(file)?.id;
   const found = kept();
   if (found !== null) return found;
   const lock = lockOf(file);
-  const began = Date.now();
+  /** Since when the lock names no run this can read, or this call began. */
+  let unnamedSince = Date.now();
   let checked: string | undefined;
   /** Whether a live process id is no longer the run's: another program has it now, or the run is long past its limit. */
   const left = (holder: LockHolder): boolean => {
     const running = runningOf(holder);
     if (running === null) return false;
-    if (Date.now() > running.at + running.limitMs + STOPPING_MS) return true;
+    if (!running.waits && Date.now() > running.at + running.limitMs + STOPPING_MS) return true;
     // Asked of the OS once per run: an id given away later is seen as ended first.
     if (running.id === checked) return false;
     const started = processStartedAt(holder.pid);
@@ -90,7 +97,10 @@ export async function runOnce<T extends object>(file: string, limitMs: number, k
       try {
         const last = readLast<T>(file);
         if (last !== null && last.id !== seen) return last.result;
-        const result = await run();
+        const result = await run((waits) => {
+          if (runningOf(readLock(lock))?.id !== id) return;
+          writeWholeText(lock, `${process.pid}\n${JSON.stringify({ id, at: Date.now(), limitMs, ...(waits && { waits }) } satisfies Running)}`);
+        });
         writeWhole(lastOf(file), { id, uncompared: keepUncompared && !("problem" in result), result } satisfies LastRun<T>);
         return result;
       } finally {
@@ -100,7 +110,8 @@ export async function runOnce<T extends object>(file: string, limitMs: number, k
     }
     const holder = readLock(lock);
     const running = runningOf(holder);
-    const rest = (running === null ? began + limitMs : running.at + running.limitMs) - Date.now();
+    if (running !== null) unnamedSince = Date.now();
+    const rest = running?.waits ? POLL_MS : (running === null ? unnamedSince + limitMs : running.at + running.limitMs) - Date.now();
     if (rest <= 0) return { problem: `another call still runs them${holder === null ? "" : `, in process ${holder.pid}`}, past their time limit of ${Math.round((running?.limitMs ?? limitMs) / 1000)} s; make the call again in a minute` };
     await Bun.sleep(Math.min(POLL_MS, rest));
   }
