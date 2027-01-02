@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 
-export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "wake_from", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
+export const SETTING_NAMES = ["host_roles", "role_hosts", "work_balancer", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "wake_from", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -236,6 +236,7 @@ export type SettingValues = {
   host_roles: HostRoles;
   /** The host that runs each role; a role left out is the planner's own subagent. */
   role_hosts: RoleHosts;
+  work_balancer: { enabled: boolean; limits?: Record<string, { five_hour?: number; weekly?: number }> };
   base_branch: string;
   checks: string[];
   shared_folders: string[];
@@ -268,7 +269,7 @@ export type SettingValues = {
   dashboard: DashboardSettings;
 };
 /** Each setting's current value, null while it has never been set. */
-export type Settings = { [N in SettingName]: SettingValues[N] | null };
+export type Settings = { [N in Exclude<SettingName, "work_balancer">]: SettingValues[N] | null } & { work_balancer?: SettingValues["work_balancer"] | null };
 
 /** How the settings a new project has not set yet read to a person. */
 export const SETTING_LABELS = { base_branch: "base branch", checks: "checks" } as const;

@@ -3,7 +3,8 @@
 import path from "node:path";
 import { PROJECT_DIR_NAME, registerFamilyOrder, registerRoleModelFamily } from "../../engine/index.ts";
 import { MARKERS as SHARED_MARKERS, SERVER_KEY } from "../common/index.ts";
-import type { StartWay } from "../host-adapter.ts";
+import { statusLineSource } from "./subscription.ts";
+import { registerStatusLine, type StartWay } from "../host-adapter.ts";
 
 export { SERVER_KEY };
 export { CHECKSUM_LINE_PREFIX } from "../common/index.ts";
@@ -373,3 +374,8 @@ export const SKILL_EVAL = {
 export function pluginToolName(plugin: string, server: string, tool: string): string {
   return `mcp__plugin_${plugin}_${server}__${tool}`;
 }
+
+registerStatusLine(HOST_ID, statusLineSource(HOST_COMMAND, [
+  API_KEY.variable, API_KEY.hostVariable, ...API_RUN.blankedEnv,
+  ...LOCAL_RUN.unsetEnv.filter((name) => name !== "CLAUDE_CODE_ENTRYPOINT"),
+]));

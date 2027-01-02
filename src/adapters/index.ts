@@ -3,9 +3,10 @@
 import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
-import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerResume, registerRoleCommand } from "../engine/index.ts";
+import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerResume, registerRoleCommand, registerSubscriptionHost } from "../engine/index.ts";
 import type { ActivityProbe, SessionNames } from "../engine/index.ts";
-import type { HostAdapter } from "./host-adapter.ts";
+import { type HostAdapter, statusLineOf } from "./host-adapter.ts";
+import { recordStatusLine } from "./subscription.ts";
 import { HostRegistry } from "./registry.ts";
 
 /**
@@ -27,6 +28,7 @@ for (const host of HOST_ADAPTERS) {
   }
   if (host.resume !== undefined) registerResume(host.id, host.resume);
   registerHostName(host.id, host.name);
+  if (host.id === codex.id || statusLineOf(host.id)) registerSubscriptionHost(host.id);
   if (host.newsAtStartOnly === true) registerNewsAtStartOnly(host.id);
 }
 
@@ -61,3 +63,39 @@ export { isKeptGap, keptFile, LISTENER_LEASE_MS } from "./common/index.ts";
 export { applyTmbFiles, refreshTmbFiles } from "./git-files.ts";
 export { roleFilesFailures, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "./role-files.ts";
 export { HostRegistry } from "./registry.ts";
+export { probeSubscriptionQuota, readSubscriptionQuota } from "./subscription.ts";
+
+export function recordClaudeQuota(stdin: string, env: NodeJS.ProcessEnv): Promise<void> {
+  return recordStatusLine(claudeCode.id, stdin, env);
+}
+
+export const quotaRecorderHost = claudeCode.id;
+
+/** The host of an enclosing shell when its session isn't in the project record. */
+export function subscriptionPlanner(env: NodeJS.ProcessEnv): string | undefined {
+  if (env[claudeCode.sessionIdVariable]) return claudeCode.id;
+  return env.CODEX_THREAD_ID ? codex.id : undefined;
+}
+
+/** Keep the authenticated subscription provider in force in the child's project too. */
+export function subscriptionCommand(host: string, argv: string[]): string[] {
+  if (host === codex.id) {
+    return [argv[0]!, "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"', ...argv.slice(1)];
+  }
+  if (host !== claudeCode.id) throw new Error("Host has no subscription command");
+  const args = [...argv];
+  const settings = args.indexOf("--settings", 3);
+  const inline = settings < 0 ? {} : JSON.parse(args[settings + 1]!);
+  const blocked = [
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
+    "CLAUDE_CODE_API_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_GATEWAY", "CLAUDE_CODE_USE_MANTLE",
+    "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+  ];
+  const value = JSON.stringify({ ...inline, apiKeyHelper: "", customHeadersHelper: "", forceLoginMethod: "claudeai",
+    env: { ...inline.env, ...Object.fromEntries(blocked.map((name) => [name, ""])) } });
+  if (settings < 0) args.push("--settings", value);
+  else args[settings + 1] = value;
+  return args;
+}

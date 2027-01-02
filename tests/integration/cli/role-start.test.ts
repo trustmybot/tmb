@@ -8,7 +8,7 @@ import path from "node:path";
 import { adapterById, HOST_ADAPTERS, type HostAdapter, type HostRunReader, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
 import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { RoleStarter } from "../../../src/cli/commands/role-start.ts";
-import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, SUBAGENT_ROLES, writeSetting } from "../../../src/engine/index.ts";
+import { handleEvent, type HostCommand, type HostRunReading, type HostStart, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerResume, registerSubscriptionHost, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, SUBAGENT_ROLES, writeSetting } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { git } from "../../lib/git.ts";
@@ -1982,4 +1982,116 @@ if (process.argv.includes("-p")) process.stdout.write(readFileSync(${JSON.string
       expect(reviewerStart.seen.answers[0]).toContain("You are the reviewer");
     });
   }
+});
+
+describe.skipIf(!POSIX)("subscription dispatch", () => {
+  const planner = { ...PLANNER, host: "codex" };
+  const host_roles = { codex: "planner", "claude-code": "planner" } as const;
+  const pair = { model: "sonnet", effort: "high" };
+  let used: number;
+  let probes: string[];
+  let errors: string[];
+  let starter: RoleStarter;
+  beforeEach(() => {
+    used = 5;
+    probes = [];
+    errors = [];
+    for (const program of ["claude", "codex"]) {
+      writeFileSync(path.join(project, program), `#!/bin/sh\nprintf '%s\\n' "$@" > "$HOME/${program}.args"\nprintf %s "$TMB_START_OPTIONS" > "$HOME/options.json"\n`, { mode: 0o755 });
+    }
+    starter = new RoleStarter({ out: () => {}, err: (message) => errors.push(message) }, HOST_ADAPTERS, {
+      env: { PATH: project, HOME: project, CODEX_THREAD_ID: "planner" },
+      readQuota: async (host) => {
+        probes.push(host);
+        return { account: "a".repeat(64), source: "fake", observedAt: Date.now(), weekly: { used: host === "codex" ? 90 : used, resetAt: Date.now() + 60_000 } };
+      },
+      stdin: {}, readStdin: async () => "", once: () => {},
+    });
+  });
+  for (const role of ["worker", "reviewer"]) test(`${role} chooses the greater remaining allowance and keeps its pair`, async () => {
+    let prompt = "feature=feat/x";
+    if (role === "worker") prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
+    else {
+      gitRepo(project, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
+      git(project, "branch", "feat/x");
+      withStore((store) => store.createFeature(planner, { name: "feat/x", baseBranch: "main", baseCommit: git(project, "rev-parse", "main") }));
+      await new FeatureCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }).run(["brief", "feat/x", "--json"]);
+    }
+    writeSettings(project, { host_roles, work_balancer: { enabled: true }, role_models: { "claude-code": { [role]: pair } } });
+    expect(await starter.start(project, { role, prompt }), errors.join("\n")).toBe(0);
+    expect(JSON.parse(readFileSync(path.join(project, "options.json"), "utf8")).subscriptionAccount).toBe("a".repeat(64));
+    expect(probes.sort()).toEqual(["claude-code", "codex"]);
+    expect(existsSync(path.join(project, "codex.args"))).toBe(false);
+    const args = readFileSync(path.join(project, "claude.args"), "utf8");
+    expect(args).toContain("--model\nsonnet\n--effort\nhigh");
+    expect(args).toContain('"apiKeyHelper":""');
+    expect(withStore((store) => readSettings(store).host_roles)).toEqual(host_roles);
+  });
+
+  test("an empty pin is refused before probing", async () => {
+    const prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
+    writeSettings(project, { host_roles, work_balancer: { enabled: true } });
+    expect(await starter.start(project, { role: "worker", prompt, host: "" })).toBe(1);
+    expect(probes).toEqual([]);
+    expect(errors.join(" ")).toContain("--host");
+  });
+
+  test("rechecks pins, retries and simultaneous starts without paid fallback", async () => {
+    const prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
+    const request = { role: "worker", prompt, host: "claude-code" };
+    const limits = { "claude-code": { weekly: 90 }, codex: { weekly: 90 } };
+    writeSettings(project, { host_roles, work_balancer: { enabled: true, limits } });
+    expect(await starter.start(project, { ...request, billing: "api" })).toBe(1);
+    expect(errors.join(" ")).toContain("without API billing");
+    used = 90;
+    const retry = () => starter.start(project, request);
+    expect(await Promise.all([retry(), retry()])).toEqual([1, 1]);
+    expect(await starter.start(project, { ...request, host: "codex" })).toBe(1);
+    expect(probes).toEqual(["claude-code", "claude-code", "claude-code", "codex"]);
+    expect(errors.join(" ")).toContain("Next blocked window resets");
+    expect(existsSync(path.join(project, "claude.args"))).toBe(false);
+    writeSettings(project, { work_balancer: { enabled: false, limits } });
+    expect(await retry()).toBe(1);
+    expect(errors.at(-1)).toContain("planner's session");
+    expect(await starter.start(project, { role: "worker", prompt })).toBe(1);
+    expect(errors.at(-1)).toContain("weekly 90%");
+    expect(existsSync(path.join(project, "codex.args"))).toBe(false);
+  });
+});
+
+for (const [scenario, original, used, refusal] of [
+  ["at cap", "a", 80, "weekly 80%"],
+  ["switched account", "b", 5, "original subscription"],
+  ["missing account proof", "", 5, "original subscription"],
+] as const) test(`resuming a subscription conversation refuses ${scenario} before reserving the answer`, async () => {
+  const dir = project;
+  const host = "quota-resume-" + (original || "unknown");
+  const role = "designer";
+  registerSubscriptionHost(host);
+  registerRoleCommand(host, () => ({ argv: ["unused"] }));
+  registerResume(host, { holds: () => true, command: () => ({ argv: ["unused"] }) });
+  writeSettings(dir, { host_roles: { [host]: "planner" }, work_balancer: { enabled: true, limits: { [host]: { weekly: 80 } } } });
+  const id = withStore((store) => {
+    store.createRole(PLANNER, { name: role, purpose: "Draws screens.", prompt: "You draw screens." });
+    const session = store.openSession({ host, hostSessionId: "conversation", role, launchFolder: "." });
+    const actor = { kind: "agent", role, host, session } as const;
+    const runId = store.appendRun(actor, { role, host, billing: "subscription" });
+    const options: HostStart["options"] = original ? { subscriptionAccount: original.repeat(64) } : {};
+    store.bindRunAgent(actor, runId, "conversation", "start-" + runId, options);
+    const { id } = store.questions.ask(actor, { runId, question: "Which screen?" });
+    store.endRun(actor, runId, { outcome: "stopped", stopCause: "input_required" });
+    store.questions.answer(PLANNER, id, "Home", "planner");
+    return id;
+  });
+  const errors: string[] = [];
+  const command = new RoleStarter({ out: () => {}, err: (message) => errors.push(message) }, [], {
+    env: {}, stdin: {}, readStdin: async () => "", once: () => {},
+    readQuota: async (id) => {
+      expect(id).toBe(host);
+      return { account: "a".repeat(64), source: "fixture", observedAt: Date.now(), weekly: { used, resetAt: Date.now() + 10000 } };
+    },
+  });
+  expect(await command.start(dir, { role, resume: id })).toBe(1);
+  expect(errors.join(" ")).toContain(refusal);
+  expect(withStore((store) => store.questions.reservation(id))).toBeNull();
 });

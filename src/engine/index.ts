@@ -142,7 +142,7 @@ export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo,
 export { detectChecks } from "./gates/index.ts";
 export { isRoleModelFamily, parseRoleModel, registerFamilyOrder, registerRoleModelFamily, ROLE_MODEL_FAMILY_PATTERN, roleModelFamilyOf, roleModelText, sameRoleModelPair, settingLines } from "./workspace/index.ts";
 export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, type LabelListInForce, labelsInForce, listsInForce, type ListsInForce, unreadLists, type ListName, FROM_REMOTE } from "./workspace/index.ts";
-export { API_BILLING, hearsAtTurns, type HostModelRules, hostTakesServer, isAnotherModel, registerHostModels, registerHostName, registerNewsAtStartOnly } from "./workspace/index.ts";
+export { API_BILLING, hearsAtTurns, type HostModelRules, hostTakesServer, isAnotherModel, registerHostModels, registerHostName, registerNewsAtStartOnly, registerSubscriptionHost } from "./workspace/index.ts";
 export { accountTeams, keepTeams, TEAMS_ROW, teamsReadDue, teamsReadFailed } from "./workspace/index.ts";
 export { LISTS_EVERY_MS, listRepos, listsReadDue, listsReadFailed, listsSource, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW } from "./workspace/index.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./workspace/index.ts";
@@ -225,3 +225,4 @@ export { BUSY_TIMEOUT_MS } from "./record/index.ts";
 export { SETTING_LABELS } from "./workspace/index.ts";
 
 export type { CatalogModel, ModelCatalog, ModelSource } from "./workspace/index.ts";
+export { subscriptionRoute, type SubscriptionCandidate } from "./tools/handlers/index.ts";

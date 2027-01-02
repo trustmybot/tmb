@@ -7,7 +7,7 @@ import path from "node:path";
 import { git } from "../../../../lib/git.ts";
 import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
 import { settingsSetSchema } from "../../../../../src/engine/tools/handlers/settings.ts";
-import { configFilePath, keepBackfillAccount, readSettings, registerFamilyOrder, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
+import { configFilePath, keepBackfillAccount, registerSubscriptionHost, readSettings, registerFamilyOrder, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
@@ -20,6 +20,9 @@ const WORKER: Actor = { kind: "agent", role: "worker", host: "test" };
 
 let project: string;
 let store: Store;
+
+registerSubscriptionHost("codex");
+registerSubscriptionHost("claude-code");
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-settings-"));
@@ -300,6 +303,30 @@ describe("settings_set: per-repo pr_tests", () => {
       expect(error.message).toContain(says);
     }
     expect(readSettings(store).repos).toEqual({ tmb: { base_branch: "main" } });
+  });
+});
+
+describe("settings_set work_balancer", () => {
+  test("persists both subscriptions without changing role preferences", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings.work_balancer).toBeNull();
+    writeSetting(store, PLANNER, "host_roles", { codex: "planner" });
+    const role_hosts = { worker: "codex" };
+    const role_models = { codex: { worker: { model: "session" } } };
+    settingsSet(store, PLANNER, { role_hosts, role_models }, context());
+    const work_balancer = { enabled: true, limits: { codex: { five_hour: 0, weekly: 100 }, "claude-code": { weekly: 81.5 } } };
+    expect(settingsSet(store, PLANNER, { work_balancer }, context()).changed).toEqual(["work_balancer"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings).toMatchObject({ work_balancer, role_hosts, role_models });
+    settingsSet(store, PLANNER, { work_balancer: { enabled: false } }, context());
+    expect(readSettings(store).work_balancer).toEqual({ enabled: false });
+  });
+
+  test("a bad replacement leaves the previous cap intact", () => {
+    const work_balancer = { enabled: true, limits: { codex: { weekly: 50 } } };
+    settingsSet(store, PLANNER, { work_balancer }, context());
+    for (const limits of [{ other: { weekly: 10 } }, { codex: { weekly: 90, daily: 10 } }, { codex: { weekly: 101 } }]) {
+      expect(refusal(() => settingsSet(store, PLANNER, { work_balancer: { enabled: true, limits } }, context())).message).toContain("work_balancer.limits");
+      expect(readSettings(store).work_balancer).toEqual(work_balancer);
+    }
   });
 });
 

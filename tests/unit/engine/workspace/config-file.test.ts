@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, isKnownKey, labelListInForce, modelRulesOf, openProjectStore, readProjectSettings, registerFamilyOrder, readSettings, registerHostName, removeRetiredSettings, retiredSettings, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { completeConfigFile, CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, isKnownKey, labelListInForce, modelRulesOf, openProjectStore, readProjectSettings, registerFamilyOrder, registerSubscriptionHost, readSettings, registerHostName, removeRetiredSettings, retiredSettings, SETTING_NAMES, SettingError, type Settings, settingsOf, unsetSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { isSyncList, type RepoPolicies, type RepoPolicy, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
 import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { oldRoleModelsHost } from "../../../../src/engine/workspace/host-models.ts";
@@ -26,6 +26,9 @@ const HUMAN: Actor = { kind: "human" };
 let projectDir: string;
 let tmbDir: string;
 let store: Store;
+
+registerSubscriptionHost("codex");
+registerSubscriptionHost("claude-code");
 
 beforeEach(() => {
   projectDir = mkdtempSync(path.join(tmpdir(), "tmb-config-file-"));
@@ -55,6 +58,27 @@ describe("the file is the value in force", () => {
     expect(store.folder).toBe(tmbDir);
     writeSetting(store, HUMAN, "base_branch", "main");
     expect(existsSync(path.join(tmbDir, "config.toml"))).toBe(true);
+  });
+
+  test("an unset balancer leaves a complete file alone and an explicit false survives unrelated writes", () => {
+    writeSetting(store, HUMAN, "base_branch", "main");
+    const original = configText();
+    expect(original).not.toContain("work_balancer");
+    expect(readSettings(store).work_balancer).toBeNull();
+    expect(completeConfigFile(store)).toBe(false);
+    expect(configText()).toBe(original);
+    writeSetting(store, HUMAN, "work_balancer", { enabled: false });
+    writeSetting(store, HUMAN, "base_branch", "develop");
+    expect(configText()).toContain("work_balancer.enabled = false");
+    expect(readSettings(store).work_balancer).toEqual({ enabled: false });
+  });
+
+  test("rejects a malformed subscription cap at its line instead of dropping it", () => {
+    const file = configFilePath(tmbDir);
+    writeFileSync(file, "work_balancer.enabled = true\n[work_balancer.limits.codex]\nweekly = 101\n");
+    expect(() => readSettings(store)).toThrow(`${file}:3: work_balancer.limits.codex.weekly`);
+    writeFileSync(file, "work_balancer.enabled = true\nwork_balancer.limits = 2026-01-01\n");
+    expect(() => readSettings(store)).toThrow(`${file}:2: work_balancer.limits must be a table`);
   });
 
   test("a value in the file is read, though the record holds another", () => {
@@ -495,6 +519,7 @@ describe("the comment of each key", () => {
       tmb_files: "shared",
       host_roles: { "claude-code": "planner", codex: "reviewer" },
       role_hosts: { worker: "codex", reviewer: "claude-code" },
+      work_balancer: { enabled: true },
       role_models: { "claude-code": { worker: { model: "m # 1", effort: "high" } }, codex: { worker: { model: "m2" } } },
       dashboard: { color_mode: "dark", background: "rain", font: "geist", docks: "shown", identity: "hidden" },
       graph_resolution: "name-based",
@@ -620,7 +645,8 @@ describe("a setting left unset", () => {
 
   test("is in the file, written with its default or commented out as not set, and each commented-out one reads as null", () => {
     expect(read(EMPTY)).toEqual({ ...defaultSettings(), ...WRITTEN_DEFAULTS });
-    for (const name of SETTING_NAMES) expect(EMPTY).toMatch(new RegExp(`^(?:# )?\\[?${name}(?:[.\\]]| = )`, "m"));
+    expect(EMPTY).not.toContain("work_balancer");
+    for (const name of SETTING_NAMES.filter((key) => key !== "work_balancer")) expect(EMPTY).toMatch(new RegExp(`^(?:# )?\\[?${name}(?:[.\\]]| = )`, "m"));
     for (const name of Object.keys(WRITTEN_DEFAULTS)) expect(EMPTY).not.toMatch(new RegExp(`^# ${name} = `, "m"));
     expect(readSettings(store)).toEqual({ ...defaultSettings(), ...WRITTEN_DEFAULTS });
   });
@@ -1105,6 +1131,7 @@ describe("TOML", () => {
     const settings: Settings = {
       host_roles: { "claude-code": "planner", "other host": "reviewer" },
       role_hosts: { worker: "other host" },
+      work_balancer: { enabled: false },
       base_branch: "release/1.0",
       checks: ["bun run lint", 'echo "quoted" \\ back', "tab\there", "line\nbreak", "ünïcode", "del\x7f", ""],
       shared_folders: [],

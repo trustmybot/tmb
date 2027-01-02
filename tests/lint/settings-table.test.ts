@@ -209,7 +209,7 @@ describe("the check names each drift", () => {
 const EVER_WRITTEN: Readonly<Record<RetiredPlace, readonly string[]>> = {
   "top level": [
     "account", "attribution", "base_branch", "botob", "branching_strategy", "checks", "dashboard", "fields", "graph_links", "graph_resolution", "host", "host_billing", "host_roles",
-    "issue_remote", "issue_sync", "labels", "pr_merger", "pr_tests", "repos", "required", "review_mode", "role_hosts", "role_models", "shared_folders", "sync", "tmb_files", "types", "wake_from",
+    "issue_remote", "issue_sync", "labels", "pr_merger", "pr_tests", "repos", "required", "review_mode", "role_hosts", "role_models", "shared_folders", "sync", "tmb_files", "types", "wake_from", "work_balancer",
   ],
   repo_defaults: ["branching_strategy", "fields", "graph_resolution", "issue_remote", "labels", "pr_tests", "required", "types"],
   repos: [
