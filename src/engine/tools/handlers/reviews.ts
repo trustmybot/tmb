@@ -27,7 +27,7 @@ import { commitsBefore, LOWEST_REVIEW, type ReviewSuite, reviewTestsAt, stricter
 import { reviewTookOf } from "./review-took.ts";
 import { briefQuestion } from "./questions.ts";
 import { openEditsEntry } from "./remote-edits.ts";
-import { hostStartOf } from "./start-on.ts";
+import { hostStartOf, startOnOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
 import {
@@ -199,7 +199,7 @@ export class FeatureReviewService {
     const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand, this.context.localSession);
     const namer = this.context.spawnName;
     const candidate = { kind: "feature", id: found.id, title: found.name } as const;
-    const namedLocally = (hostStart === null || panel !== null) && namer !== undefined && takesReview(found);
+    const namedLocally = (hostStart === null || (panel !== null && !readSettings(store).work_balancer)) && namer !== undefined && takesReview(found);
     if (asked.spawn_alias !== undefined) {
       if (!namedLocally) throw new HandlerError("refused", "spawn_alias applies to a feature ready for a local reviewer launch");
       saveSpawnAlias(store, actor, namer, candidate, asked.spawn_alias);
@@ -253,7 +253,19 @@ export class FeatureReviewService {
       return { ...brief, ...checksOf(store, found, brief.tip), tests, reviewRange, ...docReviewOf(store, dir, reviewRange, brief.mergeBase, context) };
     };
     if (actor.kind !== "agent" || actor.role !== "reviewer") {
-      const status = panelStatusOf(store, this.baseRule, dir, state, actor.kind === "agent" && open ? panelStartsOf(store, actor, context, state) : undefined, reading);
+      const starts = actor.kind === "agent" && open ? panelStartsOf(store, actor, context, state) : undefined;
+      if (starts && readSettings(store).work_balancer) {
+        for (const candidates of [starts.starts, starts.replacements]) {
+          for (const [index, entry] of candidates.entries()) {
+            if ("startOn" in entry) continue;
+            const { host, startLine, spawnName: _name, ...rest } = entry;
+            const folder = reviewWorktreePath(context.projectDir, found, host);
+            const startOn = startOnOf(host, "reviewer", startLine, folder, ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand);
+            candidates[index] = { ...rest, startOn };
+          }
+        }
+      }
+      const status = panelStatusOf(store, this.baseRule, dir, state, starts, reading);
       const ruling = rulingOpen(state);
       const review = ruling ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
       return { ...sharedFor(ruling ? "checklist" : "range"), panel: status, checklist: ruling ? numbered(rulingItemsOf(state)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };

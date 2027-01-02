@@ -1,0 +1,48 @@
+import { expect, test } from "bun:test";
+import { subscriptionRoute } from "../../../../../src/engine/tools/handlers/subscription-routing.ts";
+
+const now = 1_800_000_000_000;
+const sample = (host: string, weekly: number, five = 0, lastStart = "") => ({
+  host, lastStart, quota: {
+    source: "fake", observedAt: now,
+    weekly: { used: weekly, resetAt: now + 900_000 },
+    five_hour: { used: five, resetAt: now + 600_000 },
+  },
+});
+
+test("rank by the tighter window and spread ties across recorded launches", () => {
+  const a = sample("codex", 90);
+  const b = sample("claude-code", 5);
+  expect(subscriptionRoute([a, b], {}, now).host).toBe(b.host);
+  expect(subscriptionRoute([a, b], { [b.host]: { five_hour: 8 } }, now).host).toBe(a.host);
+  expect(subscriptionRoute([sample("a", 5, 0, "1"), sample("b", 5)], {}, now).host).toBe("b");
+  expect(subscriptionRoute([sample("b", 5), sample("a", 5)], {}, now).host).toBe("a");
+});
+
+test("repeated observations shift more launches to the larger subscription", () => {
+  let small = 0, large = 0;
+  for (let turn = 0; turn < 30; turn++) {
+    const { host } = subscriptionRoute([sample("a", small * 10), sample("b", large * 2)], {}, now);
+    if (host === "a") small++;
+    else large++;
+  }
+  expect([small, large]).toEqual([5, 25]);
+});
+
+test("inclusive caps, independent resets and missing required windows", () => {
+  const limits = { a: { weekly: 90, five_hour: 80 } };
+  expect(() => subscriptionRoute([sample("a", 90, 80)], limits, now)).toThrow(new Date(now + 600_000).toISOString());
+  expect(() => subscriptionRoute([sample("a", 90, 0)], limits, now)).toThrow("weekly 90%");
+  expect(() => subscriptionRoute([sample("a", 0, 80)], limits, now)).toThrow("five_hour 80%");
+  expect(subscriptionRoute([sample("a", 89.99, 79.99)], limits, now).host).toBe("a");
+  const a = sample("a", 0);
+  expect(() => subscriptionRoute([a], { a: { weekly: 0 } }, now)).toThrow("No eligible");
+  expect(() => subscriptionRoute([{ ...a, quota: { ...a.quota, weekly: undefined } }], limits, now)).toThrow("weekly missing");
+  a.quota.weekly.resetAt = now;
+  expect(() => subscriptionRoute([a], limits, now)).toThrow("expired");
+});
+
+test("reject stale, future and unavailable evidence", () => {
+  for (const delta of [-300_001, 1]) expect(() => subscriptionRoute([sample("a", 1)], {}, now - delta)).toThrow("invalid observation");
+  expect(() => subscriptionRoute([{ host: "a", lastStart: "", quota: { reason: "unknown account" } }], {}, now)).toThrow("unknown account");
+});

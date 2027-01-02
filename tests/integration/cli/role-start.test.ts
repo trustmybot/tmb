@@ -1983,3 +1983,69 @@ if (process.argv.includes("-p")) process.stdout.write(readFileSync(${JSON.string
     });
   }
 });
+
+describe.skipIf(!POSIX)("subscription dispatch", () => {
+  const planner = { ...PLANNER, host: "codex" };
+  const host_roles = { codex: "planner", "claude-code": "planner" } as const;
+  const pair = { model: "sonnet", effort: "high" };
+  let used: number;
+  let probes: string[];
+  let errors: string[];
+  let starter: RoleStarter;
+  beforeEach(() => {
+    used = 5;
+    probes = [];
+    errors = [];
+    for (const program of ["claude", "codex"]) {
+      writeFileSync(path.join(project, program), `#!/bin/sh\nprintf '%s\\n' "$@" > "$HOME/${program}.args"\n`, { mode: 0o755 });
+    }
+    starter = new RoleStarter({ out: () => {}, err: (message) => errors.push(message) }, HOST_ADAPTERS, {
+      env: { PATH: project, HOME: project, CODEX_THREAD_ID: "planner" },
+      readQuota: async (host) => {
+        probes.push(host);
+        return { source: "fake", observedAt: Date.now(), weekly: { used: host === "codex" ? 90 : used, resetAt: Date.now() + 60_000 } };
+      },
+      stdin: {}, readStdin: async () => "", once: () => {},
+    });
+  });
+  for (const role of ["worker", "reviewer"]) test(`${role} chooses the greater remaining allowance and keeps its pair`, async () => {
+    let prompt = "feature=feat/x";
+    if (role === "worker") prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
+    else {
+      gitRepo(project, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
+      git(project, "branch", "feat/x");
+      withStore((store) => store.createFeature(planner, { name: "feat/x", baseBranch: "main", baseCommit: git(project, "rev-parse", "main") }));
+      await new FeatureCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }).run(["brief", "feat/x", "--json"]);
+    }
+    writeSettings(project, { host_roles, work_balancer: { enabled: true }, role_models: { "claude-code": { [role]: pair } } });
+    expect(await starter.start(project, { role, prompt }), errors.join("\n")).toBe(0);
+    expect(probes.sort()).toEqual(["claude-code", "codex"]);
+    expect(existsSync(path.join(project, "codex.args"))).toBe(false);
+    const args = readFileSync(path.join(project, "claude.args"), "utf8");
+    expect(args).toContain("--model\nsonnet\n--effort\nhigh");
+    expect(args).toContain('"apiKeyHelper":""');
+    expect(withStore((store) => readSettings(store).host_roles)).toEqual(host_roles);
+  });
+
+  test("rechecks pins, retries and simultaneous starts without paid fallback", async () => {
+    const prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
+    const request = { role: "worker", prompt, host: "claude-code" };
+    const limits = { "claude-code": { weekly: 90 }, codex: { weekly: 90 } };
+    writeSettings(project, { host_roles, work_balancer: { enabled: true, limits } });
+    expect(await starter.start(project, { ...request, billing: "api" })).toBe(1);
+    expect(errors.join(" ")).toContain("without API billing");
+    used = 90;
+    const retry = () => starter.start(project, request);
+    expect(await Promise.all([retry(), retry()])).toEqual([1, 1]);
+    expect(await starter.start(project, { ...request, host: "codex" })).toBe(1);
+    expect(probes).toEqual(["claude-code", "claude-code", "claude-code", "codex"]);
+    expect(errors.join(" ")).toContain("Next blocked window resets");
+    expect(existsSync(path.join(project, "claude.args"))).toBe(false);
+    writeSettings(project, { work_balancer: { enabled: false, limits } });
+    expect(await retry()).toBe(1);
+    expect(errors.at(-1)).toContain("planner's session");
+    expect(await starter.start(project, { role: "worker", prompt })).toBe(1);
+    expect(errors.at(-1)).toContain("weekly 90%");
+    expect(existsSync(path.join(project, "codex.args"))).toBe(false);
+  });
+});

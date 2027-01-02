@@ -223,3 +223,4 @@ export { BUSY_TIMEOUT_MS } from "./record/index.ts";
 export { SETTING_LABELS } from "./workspace/index.ts";
 
 export type { CatalogModel, ModelCatalog, ModelSource } from "./workspace/index.ts";
+export { subscriptionRoute, type SubscriptionCandidate } from "./tools/handlers/index.ts";

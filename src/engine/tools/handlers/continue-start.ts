@@ -126,7 +126,9 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   if (!existsSync(folder)) throw refused(`the folder the ${role} asked in, ${folder}, is gone, so its conversation does not go on; ${run.taskId === null ? "open its review again with feature_brief" : "reopen its task with task_start"}, which makes the folder again, then start the ${role} again`);
   const resume = resumeOf(host)!;
   if (!resume.holds(hostSessionId)) throw refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. ${startAgain(store, projectDir, run, conversation)}`);
-  const preference = readSettings(store).role_models?.[host]?.[role];
+  const settings = readSettings(store);
+  if (settings.work_balancer && run.billing !== "subscription") throw refused("Cannot verify subscription billing for this conversation. Start a new subscription run.");
+  const preference = settings.role_models?.[host]?.[role];
   const cap = preference?.range === undefined ? Infinity : preference.max_usd ?? DEFAULT_MAX_USD;
   if (maxUsd !== undefined && !(Number.isFinite(maxUsd) && maxUsd > 0)) throw refused("--max-usd must be a positive number of US dollars");
   if (maxUsd !== undefined && maxUsd > cap) throw refused("a start within the role's range cannot raise the role's spending limit");

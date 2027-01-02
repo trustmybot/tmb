@@ -69,3 +69,4 @@ export { MERGED_FIELDS } from "./value-merge.ts";
 export { type AnsweredRemoteEdit, type ConfirmedTicks, issueAnswerEdits, issueConfirmTicks, keptTextBlocked, type ListedRemoteEdit, type ListedTicks, listRemoteEdits, listTicksToConfirm, REMOTE_EDITS_NOTE, type RemoteEditAnswers, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit, type ShownTicks, ticksToConfirm } from "./remote-edits.ts";
 export { sendPendingChanges, settleRemoteEdit, shownPending } from "./pending-changes.ts";
 export { type ListedPendingChange, listPending, listPosts, type PendingItem, type PendingPostItem } from "./pending-list.ts";
+export { subscriptionRoute, type SubscriptionCandidate } from "./subscription-routing.ts";
