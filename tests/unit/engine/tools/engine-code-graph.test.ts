@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY } from "@modelcontextprotocol/server";
 import path from "node:path";
+import { SERVER_ICONS } from "../../../../src/engine/tools/server-icons.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -32,5 +33,8 @@ test("in the answer to initialize", async () => {
 });
 
 test("in the answer to server/discover, beside the server's name", async () => {
-  expect(await metaOf("server/discover", { _meta: MODERN }, "0.1.2")).toEqual({ "trustmybot/code-graph": "0.1.2", [SERVER_INFO_META_KEY]: { name: "tmb", version: "1.0.0" } });
+  expect(await metaOf("server/discover", { _meta: MODERN }, "0.1.2")).toEqual({
+    "trustmybot/code-graph": "0.1.2",
+    [SERVER_INFO_META_KEY]: { name: "tmb", version: "1.0.0", icons: SERVER_ICONS },
+  });
 });
