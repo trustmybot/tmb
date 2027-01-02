@@ -76,7 +76,8 @@ export async function dispatchPlan(
     // A recorder can publish while another host is still answering or a plan is being built.
     for (const [index, candidate] of candidates.entries()) {
       const { recheck } = readings[index]!.quota;
-      if (recheck && plans.has(candidate.host)) candidate.quota = recheck();
+      const start = plans.get(candidate.host);
+      if (recheck && start) candidate.quota = recheck(start.argv);
     }
     const { host, evidence } = subscriptionRoute(candidates, policy.limits ?? {}, Date.now());
     const chosen = plans.get(host)!;

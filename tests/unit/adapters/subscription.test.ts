@@ -104,6 +104,138 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
+const fiveHours = 5 * 3_600_000;
+const agyCommand = (model: string) => ["agy", "--agent", "worker", "--model", model, "--print", "task_id=sample"];
+
+function agyReport(now: number) {
+  return { status: "SUCCESS", command: { name: "usage", data: { groups: [
+    { name: "Gemini Models", buckets: [
+      { id: "gemini-5h", window: "5h", remaining_fraction: 0.93, reset_time: new Date(now + 3_600_000).toISOString() },
+      { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.58, reset_time: new Date(now + 86_400_000).toISOString() },
+    ] },
+    { name: "Claude and GPT Models", buckets: [
+      { id: "3p-5h", window: "5h", remaining_fraction: 0.2, reset_time: new Date(now + 3_600_000).toISOString() },
+      { id: "3p-weekly", window: "weekly", remaining_fraction: 0.5, reset_time: new Date(now + 86_400_000).toISOString() },
+    ] },
+  ] } } };
+}
+
+function agyEnv(report: unknown): NodeJS.ProcessEnv {
+  writeFileSync(path.join(home, "agy"), `#!${process.execPath}
+    if (JSON.stringify(process.argv.slice(2)) !== '["usage","--json"]') process.exit(2);
+    if (process.env.AGY_DELAY) await Bun.sleep(Number(process.env.AGY_DELAY));
+    console.log(process.env.AGY_REPORT);
+    process.exit(Number(process.env.AGY_EXIT ?? 0));
+  `, { mode: 0o700 });
+  return { ...env, AGY_REPORT: JSON.stringify(report) };
+}
+
+test("Antigravity selects the model's quota group at dispatch", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const reading = await probeSubscriptionQuota("antigravity", { ...agyEnv(agyReport(now)), GEMINI_API_KEY: "fixture-key" });
+  const identity = { account: "antigravity-account-not-reported", source: "agy usage --json", observedAt: now };
+  const { recheck, ...initial } = reading;
+  expect(initial).toEqual(identity);
+  expect(recheck?.(agyCommand("gemini-helium-medium"))).toEqual({
+    ...identity, five_hour: { used: 7, resetAt: now + 3_600_000 }, weekly: { used: 42, resetAt: now + 86_400_000 },
+  });
+  expect(recheck?.(agyCommand("claude-sonnet"))).toEqual({
+    ...identity, five_hour: { used: 80, resetAt: now + 3_600_000 }, weekly: { used: 50, resetAt: now + 86_400_000 },
+  });
+  expect(recheck?.(["agy", "--agent", "worker", "--print", "task_id=sample"])).toHaveProperty("reason", expect.stringContaining("Set the role's model"));
+});
+
+test("Antigravity names the missing quota group or window", async () => {
+  const report = agyReport(Date.now());
+  const groups = report.command.data.groups;
+  groups.pop();
+  groups[0]!.buckets.pop();
+  const { recheck } = await probeSubscriptionQuota("antigravity", agyEnv(report));
+  expect(recheck?.(agyCommand("claude-sonnet"))).toHaveProperty("reason", expect.stringContaining("3p quota group"));
+  expect(recheck?.(agyCommand("gemini-helium-medium"))).toHaveProperty("reason", expect.stringContaining("gemini-weekly"));
+});
+
+test.each([
+  ["missing fraction", { remaining_fraction: undefined }],
+  ["string fraction", { remaining_fraction: "1" }],
+  ["null fraction", { remaining_fraction: null }],
+  ["negative fraction", { remaining_fraction: -0.01 }],
+  ["fraction over one", { remaining_fraction: 1.01 }],
+  ["missing reset", { reset_time: undefined }],
+  ["non-string reset", { reset_time: 4288300000 }],
+  ["invalid reset", { reset_time: "unknown" }],
+  ["past reset", { reset_time: "2000-01-01T00:00:00Z" }],
+  ["wrong window", { window: "weekly" }],
+] as const)("Antigravity refuses %s", async (_case, override) => {
+  const report = agyReport(Date.now());
+  Object.assign(report.command.data.groups[0]!.buckets[0]!, override);
+  const { recheck } = await probeSubscriptionQuota("antigravity", agyEnv(report));
+  expect(recheck?.(agyCommand("gemini-helium-medium"))).toHaveProperty("reason", expect.stringContaining("gemini-5h"));
+});
+
+test.each([
+  [0, 1, 60_000, true],
+  [0, 1, 60_001, false],
+  [0, 0.99, 1, false],
+  [1, 1, 1, false],
+] as const)("Antigravity validates reset horizon for window %d, fraction %d and skew %d", async (index, remaining, skew, accepted) => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const report = agyReport(now);
+  const bucket = report.command.data.groups[0]!.buckets[index]!;
+  const end = now + (index === 0 ? fiveHours : 7 * 86_400_000);
+  Object.assign(bucket, { remaining_fraction: remaining, reset_time: new Date(end + skew).toISOString() });
+  const { recheck } = await probeSubscriptionQuota("antigravity", agyEnv(report));
+  const quota = recheck?.(agyCommand("gemini-helium-medium"));
+  if (accepted) expect(quota).toHaveProperty("five_hour", { used: 0, resetAt: end });
+  else expect(quota).toHaveProperty("reason", expect.stringContaining(bucket.id));
+});
+
+test("Antigravity refuses duplicate buckets, failed responses, wrong commands and malformed output", async () => {
+  const report = agyReport(Date.now());
+  const duplicate = structuredClone(report);
+  const buckets = duplicate.command.data.groups[0]!.buckets;
+  buckets.push(buckets[0]!);
+  for (const invalid of [duplicate, { ...report, status: "ERROR" }, { ...report, command: { ...report.command, name: "models" } },
+    { status: "SUCCESS", command: { name: "usage", data: { groups: {} } } }, [report]]) {
+    expect(await probeSubscriptionQuota("antigravity", agyEnv(invalid))).toHaveProperty("reason");
+  }
+  expect(await probeSubscriptionQuota("antigravity", { ...agyEnv(report), AGY_REPORT: "not JSON" })).toHaveProperty("reason");
+});
+
+test.each([{ GEMINI_API_KEY: "fixture-key" }, { AGY_ADC_AUTH: "1" }])(
+  "Antigravity refuses an unsuccessful usage command with %j", async extra => {
+    const report = { status: "ERROR", message: "no quota summary is available for this account" };
+    expect(await probeSubscriptionQuota("antigravity", { ...agyEnv(report), ...extra, AGY_EXIT: "1" })).toHaveProperty("reason");
+  });
+
+test("Antigravity cannot use valid windows printed by an unsuccessful command", async () => {
+  expect(await probeSubscriptionQuota("antigravity", { ...agyEnv(agyReport(Date.now())), AGY_EXIT: "1" })).toHaveProperty("reason");
+});
+
+test("Antigravity can finish after the three-second limit on other probes", async () => {
+  const login = agyEnv(agyReport(Date.now()));
+  const completed: string[] = [];
+  const probeHost = async (host: string, extra: NodeJS.ProcessEnv) => {
+    const result = await probeSubscriptionQuota(host, { ...login, ...extra });
+    completed.push(host);
+    return result;
+  };
+  const [agy, codex, claude] = await Promise.all([
+    probeHost("antigravity", { AGY_DELAY: "3800" }), probeHost("codex", { HANG: "1" }), probeHost("claude-code", { HANG: "1" }),
+  ]);
+  expect(agy.recheck?.(agyCommand("gemini-helium-medium"))).toHaveProperty("weekly.used", 42);
+  expect(codex).toHaveProperty("reason");
+  expect(claude).toHaveProperty("reason");
+  expect(completed.at(-1)).toBe("antigravity");
+});
+
+test("Antigravity refuses a probe that exceeds eight seconds", async () => {
+  const login = agyEnv(agyReport(Date.now()));
+  expect(await probeSubscriptionQuota("antigravity", { ...login, AGY_DELAY: "9000" })).toHaveProperty("reason");
+});
+
 test.each([{}, { ANTHROPIC_BASE_URL: "https://api.anthropic.com" }])(
   "Claude reads both windows with only two control requests (%j)", async (extra) => {
     const now = Date.now();
@@ -190,7 +322,7 @@ test.each([
   expect(reading).toHaveProperty(missing);
   expect(typeof reading.recheck).toBe("function");
   await recordClaudeQuota(status.replace("42.5", "90"), env);
-  expect(reading.recheck?.()).toMatchObject({ source: "claude-code statusLine", observedAt: now, weekly: { used: 90 } });
+  expect(reading.recheck?.([])).toMatchObject({ source: "claude-code statusLine", observedAt: now, weekly: { used: 90 } });
 });
 
 test.each(["expires", "disappears", "changes account"] as const)(
@@ -208,7 +340,7 @@ test.each(["expires", "disappears", "changes account"] as const)(
     if (scenario === "changes account") {
       await recordClaudeQuota(status.replace("42.5", "90"), { ...env, AUTH: JSON.stringify({ ...auth, orgId: "other-org" }) });
     }
-    expect(reading.recheck?.()).toEqual({
+    expect(reading.recheck?.([])).toEqual({
       account: expect.stringMatching(/^[a-f0-9]{64}$/u), source: "claude-code get_usage", observedAt: now,
       five_hour: { used: 15, resetAt: resets * 1000 },
     });
@@ -282,7 +414,7 @@ test.each([
   expect(reading).toMatchObject({ source: "claude-code statusLine", weekly: { used: 42.5 } });
   expect(typeof reading.recheck).toBe("function");
   await recordClaudeQuota(status.replace("42.5", "90"), login);
-  expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
+  expect(reading.recheck?.([])).toHaveProperty("weekly.used", 90);
 });
 
 test.each([
@@ -1165,9 +1297,9 @@ test("the synchronous recheck sees new usage and refuses a changed account", asy
   await source.recordSnapshot(status, env, async () => auth);
   const reading = await probeSubscriptionQuota("claude-code", env);
   await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
-  expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
+  expect(reading.recheck?.([])).toHaveProperty("weekly.used", 90);
   await source.recordSnapshot(status, env, async () => ({ ...auth, orgId: "another" }));
-  expect(reading.recheck?.()).toHaveProperty("reason");
+  expect(reading.recheck?.([])).toHaveProperty("reason");
 });
 
 test("Codex uses each live reset even when usage is unchanged", async () => {

@@ -456,7 +456,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 
 ### `quota_balancer`
 
-- **Type:** An object for Quota Balancer with a required boolean `enabled` and optional `limits`. Only `codex` and `claude-code` can have limits.
+- **Type:** An object for Quota Balancer with a required boolean `enabled` and optional `limits`. Limits can be set for `codex`, `claude-code` and `antigravity`.
 - **Default** — Unset leaves existing launch behavior unchanged. Set `enabled` to `false` to explicitly disable balancing.
 - **Set by** — Edit the file or ask the planner to replace the whole setting through `settings_set`. Role hosts and model preferences stay unchanged.
 

@@ -2,10 +2,12 @@ import { spawn } from "node:child_process";
 import { withoutHandOverVariables } from "../engine/index.ts";
 import { programCall } from "./common/index.ts";
 import { type QuotaProbe, statusLineOf, type SubscriptionQuota } from "./host-adapter.ts";
+import { HOST_ID as usageHost, readUsageQuota } from "./antigravity/subscription.ts";
 import { HOST_ID as serverHost, readServerQuota } from "./codex/subscription.ts";
 
 // Bound the whole conversation, including startup. Never forward diagnostics or parse errors.
-const probe: QuotaProbe = (program, args, env, start, acceptExit) => new Promise((resolve, reject) => {
+const PROBE_TIMEOUT_MS = 3_000;
+const probe: QuotaProbe = (program, args, env, start, acceptExit, options) => new Promise((resolve, reject) => {
   const call = programCall(program, args);
   const child = spawn(call.file, call.args, {
     env: withoutHandOverVariables(env), stdio: ["pipe", "pipe", "ignore"],
@@ -30,7 +32,7 @@ const probe: QuotaProbe = (program, args, env, start, acceptExit) => new Promise
     if (result === undefined) reject(new Error("Quota probe failed"));
     else resolve(result);
   }
-  const timer = setTimeout(() => finish(), 3000);
+  const timer = setTimeout(() => finish(), options?.timeoutMs ?? PROBE_TIMEOUT_MS);
   process.once("exit", stop);
   child.on("error", () => finish());
   child.stdin.on("error", () => finish());
@@ -75,7 +77,7 @@ export async function readSubscriptionQuota(host: string, env: NodeJS.ProcessEnv
   return quota;
 }
 
-export async function probeSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<Reading & { recheck?: () => Reading }> {
+export async function probeSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<Reading & { recheck?: (argv: readonly string[]) => Reading }> {
   try {
     const source = statusLineOf(host);
     if (source) {
@@ -92,6 +94,7 @@ export async function probeSubscriptionQuota(host: string, env: NodeJS.ProcessEn
       } };
     }
     if (host === serverHost) return await readServerQuota(env, probe);
+    if (host === usageHost) return await readUsageQuota(env, probe);
     return { reason: "Host has no subscription quota source" };
   } catch {
     return { reason: "Cannot verify current subscription quota. Check host sign-in and refresh usage." };

@@ -2076,6 +2076,53 @@ if (args.join(" ") === "auth status --json") {
     expect(existsSync(path.join(project, ".tmb-quota"))).toBe(false);
   });
 
+  test("a worker starts on Antigravity using agy usage with paid credits disabled", () => {
+    const task = withStore((store) => appendOpenTask(store, project, planner));
+    const model = "gemini-4-hydrogen-low";
+    writeSettings(project, {
+      host_roles: { codex: "planner", antigravity: "reviewer" },
+      role_models: { antigravity: { worker: { model } } },
+      quota_balancer: { enabled: true, limits: { antigravity: { weekly: 75 } } },
+    });
+    writeFileSync(path.join(project, "codex"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    writeFileSync(path.join(project, "agy"), `#!${process.execPath}
+import { writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+if (args[0] === "models") {
+  console.log(${JSON.stringify(model)});
+} else if (JSON.stringify(args) === '["usage","--json"]') {
+  const reset = new Date(Date.now() + 3_600_000).toISOString();
+  console.log(JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups: [{
+    name: "Gemini Models", buckets: [
+      { id: "gemini-5h", window: "5h", remaining_fraction: 0.9, reset_time: reset },
+      { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.8, reset_time: reset },
+    ],
+  }] } } }));
+} else if (args.includes("--print")) {
+  writeFileSync(process.env.HOME + "/agy-launch.json", JSON.stringify({
+    args, options: JSON.parse(process.env.TMB_START_OPTIONS), key: process.env.GEMINI_API_KEY,
+  }));
+} else {
+  process.exit(2);
+}
+`, { mode: 0o755 });
+
+    const { status, stderr } = roleStart(["worker", `task_id=${task}`], {
+      HOME: project, PATH: `${project}${path.delimiter}${process.env.PATH ?? ""}`, GEMINI_API_KEY: "fixture-key",
+    });
+    expect(status, stderr).toBe(0);
+    expect(stderr).toContain("Subscription selected antigravity");
+    expect(stderr).toContain("agy usage --json");
+    expect(stderr).toContain("weekly 20% used of 75%");
+    const { args, options, key } = JSON.parse(readFileSync(path.join(project, "agy-launch.json"), "utf8"));
+    expect(args[args.indexOf("--model") + 1]).toBe(model);
+    expect(options.subscriptionAccount).toBe("antigravity-account-not-reported");
+    expect(key).toBe("fixture-key");
+    expect(JSON.parse(args[args.indexOf("--settings") + 1])).toEqual({
+      permissions: { allow: ["command(*)", "mcp(tmb/*)"] }, useG1Credits: false,
+    });
+  });
+
   test("an empty pin is refused before probing", async () => {
     const prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
     writeSettings(project, { host_roles, quota_balancer: { enabled: true } });

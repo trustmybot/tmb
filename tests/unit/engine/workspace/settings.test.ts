@@ -26,6 +26,7 @@ let store: Store;
 
 registerSubscriptionHost("codex");
 registerSubscriptionHost("claude-code");
+registerSubscriptionHost("antigravity");
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "tmb-settings-"));
@@ -463,7 +464,10 @@ describe("settingLines", () => {
 
 describe("quota_balancer", () => {
   test("accepts optional windows, empty limits and inclusive percentages", () => {
-    const cases: NonNullable<SettingValues["quota_balancer"]["limits"]>[] = [{}, { codex: {} }, { codex: { five_hour: 0, weekly: 100 }, "claude-code": { weekly: 72.5 } }];
+    const cases: NonNullable<SettingValues["quota_balancer"]["limits"]>[] = [
+      {}, { codex: {} }, { codex: { five_hour: 0, weekly: 100 }, "claude-code": { weekly: 72.5 } },
+      { antigravity: { five_hour: 75, weekly: 90 } },
+    ];
     for (const limits of cases) {
       const value = { enabled: true, limits };
       expect(validateSetting("quota_balancer", value)).toEqual(value);
@@ -477,7 +481,7 @@ describe("quota_balancer", () => {
     for (const bad of [null, false, [], {}, { enabled: "false" }, { enabled: true, limit: {} }]) {
       expect(() => validateSetting("quota_balancer", bad)).toThrow("quota_balancer");
     }
-    for (const limits of [null, [], "codex", { other: {} }, { antigravity: {} }, { codex: null }, { codex: [] }, { codex: { daily: 50 } }]) {
+    for (const limits of [null, [], "codex", { other: {} }, { codex: null }, { codex: [] }, { codex: { daily: 50 } }]) {
       expect(() => validateSetting("quota_balancer", { enabled: false, limits })).toThrow("quota_balancer.limits");
     }
     for (const weekly of [-0.1, 100.1, NaN, Infinity, "50", null, false, {}]) {

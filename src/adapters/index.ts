@@ -28,7 +28,7 @@ for (const host of HOST_ADAPTERS) {
   }
   if (host.resume !== undefined) registerResume(host.id, host.resume);
   registerHostName(host.id, host.name);
-  if (host.id === codex.id || statusLineOf(host.id)) registerSubscriptionHost(host.id);
+  if (host.id === codex.id || host.id === antigravity.id || statusLineOf(host.id)) registerSubscriptionHost(host.id);
   if (host.newsAtStartOnly === true) registerNewsAtStartOnly(host.id);
 }
 
@@ -82,7 +82,7 @@ export function subscriptionCommand(host: string, argv: string[]): string[] {
   if (host === codex.id) {
     return [argv[0]!, "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"', ...argv.slice(1)];
   }
-  if (host !== claudeCode.id) throw new Error("Host has no subscription command");
+  if (host !== claudeCode.id && host !== antigravity.id) throw new Error("Host has no subscription command");
   const args = [...argv];
   const settings = args.indexOf("--settings", 3);
   const inline = settings < 0 ? {} : JSON.parse(args[settings + 1]!);
@@ -93,8 +93,10 @@ export function subscriptionCommand(host: string, argv: string[]): string[] {
     "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_GATEWAY", "CLAUDE_CODE_USE_MANTLE",
     "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
   ];
-  const value = JSON.stringify({ ...inline, apiKeyHelper: "", customHeadersHelper: "", forceLoginMethod: "claudeai",
-    env: { ...inline.env, ...Object.fromEntries(blocked.map((name) => [name, ""])) } });
+  const value = JSON.stringify(host === antigravity.id ? { ...inline, useG1Credits: false } : {
+    ...inline, apiKeyHelper: "", customHeadersHelper: "", forceLoginMethod: "claudeai",
+    env: { ...inline.env, ...Object.fromEntries(blocked.map((name) => [name, ""])) },
+  });
   if (settings < 0) args.push("--settings", value);
   else args[settings + 1] = value;
   return args;
