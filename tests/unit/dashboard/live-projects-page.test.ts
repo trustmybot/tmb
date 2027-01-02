@@ -268,7 +268,7 @@ describe("a refresh with changed data", () => {
   const cart = (extra: Partial<LiveProject>) => project("area/cart", extra);
 
   /** Mounts the page over `projects` and hands `use` what presses an item, answers the read again and reads the page. */
-  async function mounted(projects: LiveProject[], use: (page: { find: (selector: string) => El | null; press: (selector: string) => Promise<void>; refresh: (projects: LiveProject[]) => Promise<void> }) => Promise<void>, hash = "#/live"): Promise<void> {
+  async function mounted(projects: LiveProject[], use: (page: { find: (selector: string) => El | null; press: (selector: string) => Promise<void>; refresh: (projects: LiveProject[]) => Promise<void>; fail: (read: string) => Promise<void> }) => Promise<void>, hash = "#/live"): Promise<void> {
     openPageWindow({ url: `http://127.0.0.1/${hash}`, width: 1400, height: 1000 });
     const client = readsOf();
     for (const id of ["I1", "I2"]) client.setQueryData([`issues/${id}`], { issue: { body: "Sell more." }, comments: [] });
@@ -278,11 +278,12 @@ describe("a refresh with changed data", () => {
     dom.document.body.appendChild(host);
     const root = createRoot(host as never);
     const answer = (next: LiveProject[]) => act(async () => (client.setQueryData(["live-projects"], answerOf(next)), await Bun.sleep(1)));
+    const fail = (read: string) => act(async () => (client.getQueryCache().find({ queryKey: [read] })!.setState({ status: "error", error: new Error("the record is locked") }), await Bun.sleep(1)));
     const find = (selector: string) => host.querySelector(selector);
     try {
       client.setQueryData(["live-projects"], answerOf(projects));
       await act(async () => root.render(viewOver(client)));
-      await use({ find, press: (selector) => act(async () => (find(selector)!.click(), await Bun.sleep(1))), refresh: answer });
+      await use({ find, press: (selector) => act(async () => (find(selector)!.click(), await Bun.sleep(1))), refresh: answer, fail });
     } finally {
       await act(async () => root.unmount());
       client.clear();
@@ -337,6 +338,31 @@ describe("a refresh with changed data", () => {
       expect(find('[data-live-item="I1"] [data-live-context]')).not.toBeNull();
       await press('[data-live-project="area/pay"]');
       expect(find("[data-live-work]")!.dataset["liveWork"]).toBe("area/pay");
+    }));
+
+  test.each(["live", "live-projects"])("a refresh of %s that fails keeps the last answer, the open item and the focus, and says so above the projects until one answers", (read) =>
+    mounted([cart({ planned: planned("I1", "I2") })], async ({ find, press, refresh, fail }) => {
+      const words = () => find("[data-refresh-failed]")?.textContent ?? "";
+      await press(buttonOf("I2"));
+      const open = find('[data-live-item="I2"] [data-live-context]')!;
+      expect(words()).toBe("");
+      await fail(read);
+      expect(words()).toBe("The last refresh failed, so what is shown may be old: the record is locked");
+      expect(find("[data-refresh-failed] ~ div [data-live-project]")).not.toBeNull();
+      expect(open.isConnected).toBe(true);
+      expect(focusedItem()).toBe("I2");
+      if (read === "live") return;
+      await refresh([cart({ planned: planned("I0", "I1", "I2") })]);
+      expect(words()).toBe("");
+      expect(open.isConnected).toBe(true);
+    }));
+
+  test("an open item whose own refresh fails keeps its text and says so", () =>
+    mounted([cart({ planned: planned("I1") })], async ({ find, press, fail }) => {
+      await press(buttonOf("I1"));
+      await fail("issues/I1");
+      const text = find("[data-live-context]")!.textContent!;
+      for (const words of ["The last refresh failed, so what is shown may be old: the record is locked", "Sell more."]) expect(text).toContain(words);
     }));
 
   test("under Needs you, the focus of an item that is gone goes to its project's card", () =>

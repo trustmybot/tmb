@@ -6,6 +6,7 @@ import { ProjectBar } from './ProjectBar.tsx';
 import { useAskedSearch } from './projectChoice.ts';
 import { Projects } from './Projects.tsx';
 import { needsYouCount } from './projectWords.ts';
+import { keepingAnswer, RefreshFailed } from './RefreshFailed.tsx';
 
 const FOLD_LABEL = 'Conversations and Open Tasks';
 
@@ -39,10 +40,11 @@ export function LiveView() {
     <div className="min-w-0 space-y-6">
       {live.data !== undefined && <FrozenNotice frozen={live.data.frozen} />}
       <ProjectBar needsYou={projects.data === undefined ? null : needsYouCount(projects.data.projects)} />
-      <Loading q={{ data: live.data, error: live.error }}>
+      <RefreshFailed reads={[live, projects]} />
+      <Loading q={keepingAnswer(live)}>
         {(work) => (
           <>
-            <Loading q={{ data: projects.data, error: projects.error }}>{(answer) => <Projects answer={answer} home={work.project} />}</Loading>
+            <Loading q={keepingAnswer(projects)}>{(answer) => <Projects answer={answer} home={work.project} />}</Loading>
             <LiveFold work={work} inWorkspace={repos.length > 0} />
           </>
         )}

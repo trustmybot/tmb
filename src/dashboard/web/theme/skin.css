@@ -78,9 +78,9 @@
   --tmb-live-between: 4.5rem;
   --tmb-live-gap: 0.75rem;
   --tmb-live-pane-top: 1rem;
-  --tmb-live-group-least: 10rem;
+  --tmb-live-group-least: 9rem;
   --tmb-live-open-group-most: calc(0.6 * (100dvh - var(--tmb-dock-clearance) - var(--tmb-live-pane-top)));
-  --tmb-live-fade: 1.75rem;
+  --tmb-live-fade: 2.25rem;
   --tmb-live-row-above: 0.5rem;
   --tmb-live-row-below: 2.75rem;
   --tmb-full-card-layer: 60;

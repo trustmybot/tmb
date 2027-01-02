@@ -5,6 +5,7 @@ import { capitalized, ENTITY_LINK, hrefFor, Loading, StatusCircle, statusLook } 
 import { Button, Markdown, RelativeTime } from '../../ui/index.ts';
 import { bringToTop } from './keptPlace.ts';
 import { type Entry, goalOf } from './projectWords.ts';
+import { keepingAnswer, RefreshFailed } from './RefreshFailed.tsx';
 
 const PART_NAME = 'text-xs font-semibold text-fg-muted';
 /** Keeps the headings of a goal or a decision no larger than the text they stand in. */
@@ -18,7 +19,8 @@ function IssueContext({ id, title, onShown }: { id: string; title: string | null
   return (
     <div className="min-w-0 space-y-3" data-live-context={id}>
       {title !== null && <p className="font-semibold wrap-anywhere">{title}</p>}
-      <Loading q={{ data: q.data, error: q.error }}>
+      <RefreshFailed reads={[q]} />
+      <Loading q={keepingAnswer(q)}>
         {({ issue, comments }) => {
           const goal = goalOf(String(issue['body'] ?? ''));
           const at = (row: (typeof comments)[number]) => String(row['remote_created_at'] ?? row['created_at']);

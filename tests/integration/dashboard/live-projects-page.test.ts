@@ -1,8 +1,13 @@
 // The Live page's projects run as `tmb dashboard` over a made record: choosing a project, opening an item to its goal and its
-// decisions, a search, and what only needs the user, each kept in the address.
+// decisions, a search, and what only needs the user, each kept in the address. Then the page in headless Chrome, as only a browser lays it out: a
+// group that scrolls and an opened item, and what stays in place when the record changes. Those tests skip, saying why, where Chrome does not start.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { type Actor, openProjectStore, type Store } from "../../../src/engine/index.ts";
 import { NEEDS_HUMAN_LABEL } from "../../../src/dashboard/record/index.ts";
+import { usingStore } from "../../lib/record.ts";
 import { renderSteps } from "./api-fixtures.ts";
 import { base, projectDir, startServer, stopServer } from "./server.ts";
 
@@ -10,22 +15,49 @@ import { base, projectDir, startServer, stopServer } from "./server.ts";
 setDefaultTimeout(30_000);
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "codex" };
+const HUMAN: Actor = { kind: "human" };
 let saved: string;
+
+const CHROME_START_MS = 15_000;
+/** Each change waits for the page to poll the record and read it again, which a slow machine takes its time over. */
+const BROWSER_TEST_MS = 180_000;
+const PAGE_WAIT_MS = 30_000;
+const chromeProfile = mkdtempSync(path.join(tmpdir(), "tmb-live-chrome-"));
+
+/** Headless Chrome with a fresh profile that reaches this computer alone, or why it did not start. */
+async function startChrome(): Promise<Bun.WebView | string> {
+  try {
+    const view = new Bun.WebView({ dataStore: { directory: chromeProfile }, backend: { type: "chrome", url: false, argv: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] } });
+    const isUp = await Promise.race([view.navigate("about:blank").then(() => true), Bun.sleep(CHROME_START_MS).then(() => false)]);
+    return isUp ? view : `it did not answer in ${CHROME_START_MS / 1000} seconds`;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+const chrome = await startChrome();
+if (typeof chrome === "string") console.warn(`The Live page's browser tests are skipped, as headless Chrome did not start: ${chrome}`);
+const inChrome = (name: string, run: (view: Bun.WebView) => Promise<void>) =>
+  typeof chrome === "string" ? test.skip(`${name} (headless Chrome did not start: ${chrome})`, () => {}) : test(name, () => run(chrome), BROWSER_TEST_MS);
+
+const changeRecord = <T>(change: (store: Store) => T): T => usingStore(openProjectStore(projectDir(), { create: false }), change);
 
 beforeAll(async () => {
   await startServer();
-  const opened = openProjectStore(projectDir(), { create: false });
-  if (!opened.ok) throw opened.error;
-  const { store } = opened;
-  const issue = (title: string, labels: string[], body = "") => store.createIssue(PLANNER, { title, body, labels });
-  saved = issue("✨ Save the cart", ["area/cart"], "The buyer finds the cart again.\n\n## Required outcomes\n\n- [ ] It is kept");
-  store.appendComment(PLANNER, { issueId: saved, kind: "decision", body: "Keep it for a month." });
-  store.appendComment(PLANNER, { issueId: saved, kind: "decision", body: "Keep it for a year." });
-  store.appendComment(PLANNER, { issueId: saved, kind: "note", body: "Only a note." });
-  issue("Pick a provider", ["area/pay", NEEDS_HUMAN_LABEL], "Cards first.");
-  store.close();
+  changeRecord((store) => {
+    const issue = (title: string, labels: string[], body = "") => store.createIssue(PLANNER, { title, body, labels });
+    saved = issue("✨ Save the cart", ["area/cart"], "The buyer finds the cart again.\n\n## Required outcomes\n\n- [ ] It is kept");
+    store.appendComment(PLANNER, { issueId: saved, kind: "decision", body: "Keep it for a month." });
+    store.appendComment(PLANNER, { issueId: saved, kind: "decision", body: "Keep it for a year." });
+    store.appendComment(PLANNER, { issueId: saved, kind: "note", body: "Only a note." });
+    issue("Pick a provider", ["area/pay", NEEDS_HUMAN_LABEL], "Cards first.");
+  });
 }, 60_000);
-afterAll(stopServer);
+afterAll(async () => {
+  if (typeof chrome !== "string") chrome.close();
+  Bun.WebView.closeAll();
+  rmSync(chromeProfile, { recursive: true, force: true, maxRetries: 5 });
+  await stopServer();
+});
 
 test("a project is chosen, an item opens to its goal and decisions, and a search and Needs you narrow the page", () => {
   const item = `[data-live-item="${saved}"]`;
@@ -66,4 +98,107 @@ test("typing asks for the search after a pause, puts it in the address and keeps
   expect(typed!.hash).toBe("#/live?project=area%2Fcart&q=month");
   expect(typed!.found["[data-live-project]"]).toHaveLength(1);
   expect(typed!.found["[data-live-project]"]![0]).toContain("area/cart");
+});
+
+/** Where the reader is: the scrolls of the window, the pane and the open item's group, how far the open item is below its group's top, and what holds the focus. */
+type Place = { window: number; pane: number; group: number; below: number | null; openIn: string | null; focusedItem: string | null; focusedCard: string | null };
+const placeOf = (id: string) => `(() => {
+  const item = document.querySelector('[data-live-item="${id}"]');
+  const group = item?.closest("[data-live-group]");
+  const rows = (group ?? document.querySelector('[data-live-group="planned"]')).querySelector(".tmb-live-rows");
+  return {
+    window: scrollY,
+    pane: document.querySelector(".tmb-live-work").scrollTop,
+    group: rows.scrollTop,
+    below: item === null ? null : Math.round(item.getBoundingClientRect().top - rows.getBoundingClientRect().top),
+    openIn: item?.querySelector("[data-live-context]") ? group.dataset.liveGroup : null,
+    focusedItem: document.activeElement.closest("[data-live-item]")?.dataset.liveItem ?? null,
+    focusedCard: document.activeElement.dataset.liveGroup ?? null,
+  };
+})()`;
+
+const SHELF = "area/shelf";
+const LONG_GOAL = Array.from({ length: 30 }, (_, at) => `Paragraph ${at} of what the shelf is for.`).join("\n\n");
+
+/** A project with a long Planned and a short Blocked among enough others for the window to scroll; answers the ids of what it plans, first to last. */
+function stockShelf(): string[] {
+  return changeRecord((store) => {
+    for (let at = 0; at < 9; at++) store.createIssue(PLANNER, { title: `Fill room ${at}`, body: "", labels: [`area/room-${at}`] });
+    for (let at = 0; at < 2; at++) store.createIssue(PLANNER, { title: `Choose board ${at}`, body: "", labels: [SHELF, NEEDS_HUMAN_LABEL] });
+    return Array.from({ length: 28 }, (_, at) => store.createIssue(PLANNER, { title: `Plan shelf ${at}`, body: LONG_GOAL, labels: [SHELF], priority: "medium" }));
+  });
+}
+
+inChrome("an opened item stands at its group's top, and the reader's place stays while items come, move and go", async (view) => {
+  const planned = stockShelf();
+  const until = async (met: string) => {
+    for (const end = Date.now() + PAGE_WAIT_MS; !(await view.evaluate<boolean>(`Boolean(${met})`)); await Bun.sleep(50)) if (Date.now() > end) throw new Error(`the page never met ${met}`);
+  };
+  const itemIn = (group: string, id: string) => `document.querySelector('[data-live-group="${group}"] [data-live-item="${id}"]')`;
+  await view.navigate(`${base}#/live?project=${encodeURIComponent(SHELF)}`);
+  await view.cdp("Emulation.setDeviceMetricsOverride", { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await until(itemIn("planned", planned[10]!));
+
+  const edges = () => view.evaluate<boolean[]>(`(() => { const rows = document.querySelector('[data-live-group="planned"] .tmb-live-rows'); return [rows.hasAttribute("data-more-before"), rows.hasAttribute("data-more-after"), getComputedStyle(rows).maskImage !== "none"]; })()`);
+  const scrollRows = (to: string) => view.evaluate(`(() => { const rows = document.querySelector('[data-live-group="planned"] .tmb-live-rows'); rows.scrollTop = ${to}; return new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn, 50))); })()`);
+  expect(await edges()).toEqual([false, true, true]);
+  await scrollRows("rows.scrollHeight");
+  expect(await edges()).toEqual([true, false, true]);
+
+  await scrollRows("0");
+  await view.evaluate(`${itemIn("planned", planned[0]!)}.querySelector("button").focus()`);
+  for (let at = 1; at <= 8; at++) {
+    await view.press("Tab");
+    const clear = await view.evaluate<{ id: string; above: number; under: number }>(`(() => {
+      const row = document.activeElement.closest("[data-hover-highlight-row]").getBoundingClientRect();
+      const rows = document.activeElement.closest(".tmb-live-rows");
+      const fade = parseFloat(getComputedStyle(rows).scrollPaddingTop);
+      const { top, bottom } = rows.getBoundingClientRect();
+      return { id: document.activeElement.closest("[data-live-item]").dataset.liveItem, above: row.top - top - (rows.scrollTop > 1 ? fade : 0), under: bottom - fade - row.bottom };
+    })()`);
+    expect(clear.id).toBe(planned[at]!);
+    expect(Math.min(clear.above, clear.under)).toBeGreaterThanOrEqual(-1);
+  }
+
+  const open = planned[10]!;
+  await view.evaluate(`${itemIn("planned", open)}.querySelector("button").click()`);
+  await until(`${itemIn("planned", open)}?.querySelector("[data-live-context]")?.textContent.includes("Paragraph 29")`);
+  const shown = await view.evaluate<{ above: number; group: number; pane: number; end: number; others: boolean[] }>(`(() => {
+    const box = (of) => of.getBoundingClientRect();
+    const item = ${itemIn("planned", open)};
+    const rows = item.closest(".tmb-live-rows");
+    const pane = document.querySelector(".tmb-live-work");
+    const others = [...pane.querySelectorAll("[data-live-group]")].filter((group) => !group.contains(item) && group.querySelector("li"));
+    return { above: box(item).top - box(rows).top - parseFloat(getComputedStyle(rows).scrollPaddingTop), group: box(item.closest("[data-live-group]")).height, pane: pane.clientHeight, end: box(rows).bottom, others: others.map((group) => box(group.querySelector("li")).bottom <= box(group).bottom) };
+  })()`);
+  expect(Math.abs(shown.above)).toBeLessThanOrEqual(1);
+  expect(shown.group).toBeGreaterThan(shown.pane / 2);
+  expect(shown.end).toBeLessThanOrEqual(1000);
+  expect(shown.others).toEqual([true]);
+
+  await view.evaluate(`(() => { ${itemIn("planned", open)}.closest(".tmb-live-rows").scrollTop += 150; document.querySelector(".tmb-live-work").scrollTop = 40; scrollTo(0, 120); return new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn, 50))); })()`);
+  const place = () => view.evaluate<Place>(placeOf(open));
+  const before = await place();
+  expect(before).toMatchObject({ window: 120, pane: 40, openIn: "planned", focusedItem: open });
+  const expectSamePlace = async () => {
+    const { group: _, below, ...now } = await place();
+    expect(now).toEqual({ window: before.window, pane: before.pane, openIn: "planned", focusedItem: open, focusedCard: null });
+    expect(Math.abs(below! - before.below!)).toBeLessThanOrEqual(2);
+  };
+  const added = changeRecord((store) => store.createIssue(PLANNER, { title: "Plan it first", body: "", labels: [SHELF], priority: "urgent" }));
+  await until(itemIn("planned", added));
+  await expectSamePlace();
+  changeRecord((store) => store.updateIssue(PLANNER, planned[2]!, { labels: [SHELF, NEEDS_HUMAN_LABEL] }));
+  await until(itemIn("blocked", planned[2]!));
+  await expectSamePlace();
+  changeRecord((store) => store.updateIssue(HUMAN, planned[3]!, { state: "closed" }));
+  await until(`${itemIn("planned", planned[3]!)} === null`);
+  await expectSamePlace();
+
+  changeRecord((store) => store.updateIssue(PLANNER, open, { labels: [SHELF, NEEDS_HUMAN_LABEL] }));
+  await until(itemIn("blocked", open));
+  expect(await place()).toMatchObject({ window: before.window, pane: before.pane, openIn: "blocked", focusedItem: open });
+  changeRecord((store) => store.updateIssue(HUMAN, open, { state: "closed" }));
+  await until(`${itemIn("blocked", open)} === null`);
+  expect(await place()).toMatchObject({ window: before.window, focusedItem: null, focusedCard: "blocked" });
 });
