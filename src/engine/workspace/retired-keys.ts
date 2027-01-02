@@ -153,7 +153,13 @@ export function removeRetiredKey(text: string, key: string, created: CreatedRole
     const rest = withoutTomlKey(text, [key]);
     const eol = lineEndOf(text);
     const block = tomlTableBlock(["quota_balancer"], policy).join(eol);
-    return rest + (rest && !rest.endsWith("\n") ? eol : "") + block + eol;
+    const migrated = rest + (rest && !rest.endsWith("\n") ? eol : "") + block + eol;
+    const expected: Record<string, unknown> = { ...file, quota_balancer: policy };
+    delete expected[key];
+    if (!Bun.deepEquals(Bun.TOML.parse(migrated), expected, true)) {
+      throw new SettingError(`Cannot preserve settings while migrating ${key}. Rename it to quota_balancer by hand.`, [key]);
+    }
+    return migrated;
   }
   const removed = key === LEGACY_HOST_KEY ? withoutLegacyHost(text) : found.reduce((rest, { path }) => withoutTomlKey(rest, path, renamedValue(file, path)), text);
   Bun.TOML.parse(removed);

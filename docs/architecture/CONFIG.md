@@ -460,7 +460,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Default** — Unset leaves existing launch behavior unchanged. Set `enabled` to `false` to explicitly disable balancing.
 - **Set by** — Edit the file or ask the planner to replace the whole setting through `settings_set`. Role hosts and model preferences stay unchanged.
 
-Older files and `settings_set` calls can still use `work_balancer`. Use only one name. Reading a file leaves it untouched. The next write uses `quota_balancer` and keeps the enabled flag and limits.
+Older files can still use `work_balancer`. The `settings_set` handler accepts that key if an MCP client sends it. Clients that validate calls against the published schema should use `quota_balancer`. Use only one name. Reading a file leaves it untouched. The next write uses `quota_balancer` and keeps the enabled flag and limits.
 
 Each threshold measures the percentage **used** in the five-hour or weekly window. Both endpoints, 0 and 100, are valid. A window left out has no configured cap. An unknown host, window or invalid percentage causes the whole setting to be refused.
 
