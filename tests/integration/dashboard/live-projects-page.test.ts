@@ -106,11 +106,12 @@ test("typing asks for the search after a pause, puts it in the address and keeps
 
 inChrome("Planned's order fits beside or below its heading at 390 px and on a wide page", async (view) => {
   const heading = `document.querySelector('[data-live-work="area/cart"] [data-live-group="planned"] h4')`;
+  const pageFits = "document.documentElement.scrollWidth === document.documentElement.clientWidth";
+  await view.navigate("about:blank");
   await view.navigate(`${base}#/live?project=area%2Fcart`);
-  await waitForPage(view, heading);
   for (const width of [390, 1400]) {
     await view.cdp("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 1, mobile: false });
-    await waitForPage(view, `innerWidth === ${width} && ${heading}?.closest(".tmb-live-projects").hasAttribute("data-wide") === ${width === 1400}`);
+    await waitForPage(view, `innerWidth === ${width} && ${heading}?.closest(".tmb-live-projects").hasAttribute("data-wide") === ${width === 1400} && ${pageFits}`);
     const layout = await view.evaluate(`(() => {
       const header = ${heading}.parentElement;
       const note = header.lastElementChild;
@@ -119,13 +120,11 @@ inChrome("Planned's order fits beside or below its heading at 390 px and on a wi
       return {
         words: note.textContent,
         fits: text.left >= bounds.left && text.right <= bounds.right && text.top >= bounds.top && text.bottom <= bounds.bottom,
-        pageFits: document.documentElement.scrollWidth === document.documentElement.clientWidth,
+        pageFits: ${pageFits},
       };
     })()`);
     expect(layout).toEqual({ words: "To do first, then by priority", fits: true, pageFits: true });
   }
-  // Leave the shared browser on a fresh document so the next navigation is not a hash change.
-  await view.navigate("about:blank");
 });
 
 /** Where the reader is: the scrolls of the window, the pane and the open item's group, how far the open item is below its group's top, and what holds the focus. */
@@ -161,9 +160,11 @@ inChrome("an opened item stands at its group's top, and the reader's place stays
   const planned = stockShelf();
   const until = (met: string) => waitForPage(view, met);
   const itemIn = (group: string, id: string) => `document.querySelector('[data-live-group="${group}"] [data-live-item="${id}"]')`;
-  await view.navigate(`${base}#/live?project=${encodeURIComponent(SHELF)}`);
+  // Start with a fresh document even if the previous test failed on Live.
+  await view.navigate("about:blank");
   await view.cdp("Emulation.setDeviceMetricsOverride", { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
-  await until(itemIn("planned", planned[10]!));
+  await view.navigate(`${base}#/live?project=${encodeURIComponent(SHELF)}`);
+  await until(`innerWidth === 1400 && ${itemIn("planned", planned[10]!)}?.closest(".tmb-live-projects").hasAttribute("data-wide")`);
 
   const edges = () => view.evaluate<boolean[]>(`(() => { const rows = document.querySelector('[data-live-group="planned"] .tmb-live-rows'); return [rows.hasAttribute("data-more-before"), rows.hasAttribute("data-more-after"), getComputedStyle(rows).maskImage !== "none"]; })()`);
   const scrollRows = (to: string) => view.evaluate(`(() => { const rows = document.querySelector('[data-live-group="planned"] .tmb-live-rows'); rows.scrollTop = ${to}; return new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn, 50))); })()`);
