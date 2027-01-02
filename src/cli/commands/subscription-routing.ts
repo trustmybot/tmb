@@ -44,7 +44,7 @@ export async function dispatchPlan(
     return { hosts, policy };
   });
   if (!initial) return null;
-  if ("legacy" in initial) return initial.legacy;
+  if (initial.legacy !== undefined) return initial.legacy;
   const readings = await Promise.all(initial.hosts.map(async (host) => ({ host, quota: await read(host, env) })));
   return record((store) => {
     const policy = readSettings(store).work_balancer;
