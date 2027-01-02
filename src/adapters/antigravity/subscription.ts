@@ -4,7 +4,6 @@ import { HOST_COMMAND, HOST_ID, ROLE_RUN } from "./host.ts";
 
 export { HOST_ID };
 
-const USAGE_TIMEOUT_MS = 8_000;
 const RESET_SKEW_MS = 60_000;
 const ACCOUNT_NOT_REPORTED = "antigravity-account-not-reported";
 const windows = [["5h", 300], ["weekly", 10080]] as const;
@@ -36,7 +35,7 @@ export async function readUsageQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe) 
   const program = programOnAbsolutePath(HOST_COMMAND, env.PATH);
   if (!program) return { reason: "Antigravity CLI is unavailable. Put agy on PATH." };
 
-  const reply = await probe(program, ["usage", "--json"], env, undefined, undefined, { timeoutMs: USAGE_TIMEOUT_MS });
+  const reply = await probe(program, ["usage", "--json"], env);
   const observedAt = Date.now();
   if (!isObject(reply) || reply.status !== "SUCCESS" || !isObject(reply.command) ||
       reply.command.name !== "usage" || !isObject(reply.command.data) || !Array.isArray(reply.command.data.groups)) {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -130,6 +130,23 @@ function agyEnv(report: unknown): NodeJS.ProcessEnv {
   return { ...env, AGY_REPORT: JSON.stringify(report) };
 }
 
+async function withShortProbeDeadline(run: (deadlines: number[]) => Promise<void>) {
+  const deadlines: number[] = [];
+  const schedule = globalThis.setTimeout;
+  const timer = spyOn(globalThis, "setTimeout").mockImplementation((callback, delay, ...args) => {
+    if (delay !== undefined && delay >= 3_000) {
+      deadlines.push(delay);
+      return schedule(callback, 1_000, ...args);
+    }
+    return schedule(callback, delay, ...args);
+  });
+  try {
+    await run(deadlines);
+  } finally {
+    timer.mockRestore();
+  }
+}
+
 test.each([
   ["antigravity", "agy", "agy usage --json"],
   ["codex", "codex", "codex app-server"],
@@ -247,27 +264,16 @@ test("Antigravity cannot use valid windows printed by an unsuccessful command", 
   expect(await probeSubscriptionQuota("antigravity", { ...agyEnv(agyReport(Date.now())), AGY_EXIT: "1" })).toHaveProperty("reason");
 });
 
-test("Antigravity can finish after the three-second limit on other probes", async () => {
+test("all three hosts stop a hung quota command at the same ten-second deadline", () => withShortProbeDeadline(async (deadlines) => {
   const login = agyEnv(agyReport(Date.now()));
-  const completed: string[] = [];
-  const probeHost = async (host: string, extra: NodeJS.ProcessEnv) => {
-    const result = await probeSubscriptionQuota(host, { ...login, ...extra });
-    completed.push(host);
-    return result;
-  };
-  const [agy, codex, claude] = await Promise.all([
-    probeHost("antigravity", { AGY_DELAY: "3800" }), probeHost("codex", { HANG: "1" }), probeHost("claude-code", { HANG: "1" }),
+  const results = await Promise.all([
+    probeSubscriptionQuota("antigravity", { ...login, AGY_DELAY: "60000" }),
+    readSubscriptionQuota("codex", { ...env, HANG: "1" }),
+    readSubscriptionQuota("claude-code", { ...env, HANG: "1" }),
   ]);
-  expect(agy.recheck?.(agyCommand("gemini-helium-medium"))).toHaveProperty("weekly.used", 42);
-  expect(codex).toHaveProperty("reason");
-  expect(claude).toHaveProperty("reason");
-  expect(completed.at(-1)).toBe("antigravity");
-});
-
-test("Antigravity refuses a probe that exceeds eight seconds", async () => {
-  const login = agyEnv(agyReport(Date.now()));
-  expect(await probeSubscriptionQuota("antigravity", { ...login, AGY_DELAY: "9000" })).toHaveProperty("reason");
-});
+  expect(deadlines).toEqual([10_000, 10_000, 10_000]);
+  for (const result of results) expect(result).toHaveProperty("reason");
+}));
 
 test.each([{}, { ANTHROPIC_BASE_URL: "https://api.anthropic.com" }])(
   "Claude reads both windows with only two control requests (%j)", async (extra) => {
@@ -452,7 +458,7 @@ test.each([
   ["changed shape", { CLAUDE_USAGE: JSON.stringify({ subscription_type: "max", rateLimits: cliLimits }) }],
   ["unavailable limits", { CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits_available: false, rate_limits: null }) }],
   ["no windows", { CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { five_hour: null, seven_day: null } }) }],
-] as const)("Claude falls back to a snapshot on %s", async (_scenario, extra) => {
+] as const)("Claude falls back to a snapshot on %s", (_scenario, extra) => withShortProbeDeadline(async () => {
   const login = { ...cliEnv(), ...extra };
   expect(await readSubscriptionQuota("claude-code", login)).toHaveProperty("reason");
   await recordClaudeQuota(status, login);
@@ -461,7 +467,7 @@ test.each([
   expect(typeof reading.recheck).toBe("function");
   await recordClaudeQuota(status.replace("42.5", "90"), login);
   expect(reading.recheck?.([])).toHaveProperty("weekly.used", 90);
-});
+}));
 
 test.each([
   ["email", { CLAUDE_ACCOUNT: JSON.stringify({ account: { ...cliAccount, email: "other@example.org" } }) }],
@@ -914,13 +920,10 @@ test("ambient keys and alternate providers invalidate even an existing snapshot"
   }
 });
 
-test("both host probes stop on timeout", async () => {
-  const hung = { ...env, HANG: "1" };
-  await Promise.all([
-    expect(recordClaudeQuota(status, hung)).rejects.toThrow("Cannot record"),
-    readSubscriptionQuota("codex", hung).then((result) => expect(result).toHaveProperty("reason")),
-  ]);
-});
+test("the Claude status line recorder stops a hung auth command", () => withShortProbeDeadline(async (deadlines) => {
+  await expect(recordClaudeQuota(status, { ...env, HANG: "1" })).rejects.toThrow("Cannot record");
+  expect(deadlines).toEqual([10_000]);
+}));
 
 for (const delayed of [false, true]) {
   test(`a weekly peak survives in either publication order (delayed=${delayed})`, async () => {

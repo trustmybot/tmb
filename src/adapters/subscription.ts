@@ -6,8 +6,8 @@ import { HOST_ID as usageHost, readUsageQuota } from "./antigravity/subscription
 import { HOST_ID as serverHost, readServerQuota } from "./codex/subscription.ts";
 
 // Bound the whole conversation, including startup. Never forward diagnostics or parse errors.
-const PROBE_TIMEOUT_MS = 3_000;
-const probe: QuotaProbe = (program, args, env, start, acceptExit, options) => new Promise((resolve, reject) => {
+const PROBE_TIMEOUT_MS = 10_000;
+const probe: QuotaProbe = (program, args, env, start, acceptExit) => new Promise((resolve, reject) => {
   const call = programCall(program, args);
   const child = spawn(call.file, call.args, {
     env: withoutHandOverVariables(env), stdio: ["pipe", "pipe", "ignore"],
@@ -32,7 +32,7 @@ const probe: QuotaProbe = (program, args, env, start, acceptExit, options) => ne
     if (result === undefined) reject(new Error("Quota probe failed"));
     else resolve(result);
   }
-  const timer = setTimeout(() => finish(), options?.timeoutMs ?? PROBE_TIMEOUT_MS);
+  const timer = setTimeout(() => finish(), PROBE_TIMEOUT_MS);
   process.once("exit", stop);
   child.on("error", () => finish());
   child.stdin.on("error", () => finish());
