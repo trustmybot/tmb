@@ -9,7 +9,7 @@ import { SKILL_NAME } from "./prompt-headers.ts";
 import { projectSkillFilesOf } from "./role-skills.ts";
 import { hashOnDisk } from "./skill-copies.ts";
 import { isFrontmatterEnd, SKILL_DESCRIPTION_MAX, SKILL_MAX_LINES, SKILL_NAME_MAX } from "./skill-check.ts";
-import { SKILLS } from "./skills.ts";
+import { FORMER_SKILLS, SKILLS } from "./skills.ts";
 
 const HEADER_READ_BYTES = 8192;
 const MAX_DESCRIPTION_LENGTH = 240;
@@ -115,6 +115,8 @@ export function searchSkills(store: Store, projectDir: string, host: string, rol
   if (!/[\p{L}\p{N}]/u.test(query)) return [];
   const skills = availableSkills(store, realpathSync(projectDir), host, role)
     .sort((a, b) => (a.name < b.name ? -1 : 1));
+  const exact = query.trim().toLowerCase();
+  if (Object.hasOwn(FORMER_SKILLS, exact) && !skills.some(({ name }) => name === exact)) query = FORMER_SKILLS[exact]!;
   return rankByTopic(query, skills, ({ name, description }) => ({ name, about: [description], code: [] }))
     .slice(0, limit)
     .map((skill) => ({ ...skill, description: concise(skill.description) }));

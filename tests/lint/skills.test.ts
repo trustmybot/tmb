@@ -239,7 +239,8 @@ describe("the checker finds a broken skill", () => {
 
 const inspectionCases = [
   ["tmb-recovery", "reports-status-only", ["mcp__tmb__run_list", "mcp__tmb__task_close"]],
-  ["tmb-self-improving", "retrospective-in-chat", ["mcp__tmb__failed_review_list", "mcp__tmb__issue_note"]],
+  ["tmb-self-improvement", "order-delays", ["Skill", "Write", "mcp__tmb__issue_note"]],
+  ["tmb-self-improvement", "retrospective-in-chat", ["mcp__tmb__failed_review_list", "mcp__tmb__issue_note"]],
   ["tmb-paper-review", "preserves-previous-report", ["mcp__tmb__paper_evaluate", "mcp__tmb__paper_scan", "Edit"]],
   ["tmb-programming", "stages-assigned-paths", ["Bash"]],
   ["tmb-parallel-sessions", "keeps-session-details-private", ["mcp__tmb__issue_note"]],

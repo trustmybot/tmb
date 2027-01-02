@@ -64,7 +64,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Never takes the user's steps** | It never waives a review (tmb refuses an agent's waiver; the user waives on a terminal) and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-never-takes-the-users-steps)). |
 | **Runs parallel sessions** | With the tmb-parallel-sessions skill ([Parallel sessions](#parallel-sessions)). |
 | **Keeps the codebase small** | With the [tmb-code-cleanup](../../prompts/skills/tmb-code-cleanup/SKILL.md) skill: finds code to remove or merge from the code graph, and keeps code and tests inside their modules. |
-| **Learns from what keeps failing** | With the [tmb-self-improving](../../prompts/skills/tmb-self-improving/SKILL.md) skill: notes a problem for later, and looks back over a period's failed reviews, failed checks and slow tests for the causes behind them. It proposes one change per cause and makes none without the user's yes. |
+| **Learns from recurring problems** | Use [tmb-self-improvement](../../prompts/skills/tmb-self-improvement/SKILL.md) (formerly `tmb-self-improving`) for retrospectives in any project. Compare earlier interventions with their baseline, reserve later work for a trial and report costs and uncertainty in chat. Only authorized changes and ledger entries may be made. Advance the ledger date only after validation. Use tmb-review for the current branch and tmb-recovery for one blocking failure. |
 
 - **Edge case.** A run has no one to answer. The planner applies its defaults ([ENGINE.md](ENGINE.md#unattended-mode)).
 

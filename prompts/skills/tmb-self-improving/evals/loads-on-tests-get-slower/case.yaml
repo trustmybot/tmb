@@ -1,3 +1,0 @@
-schema_version: "1.1"
-name: loads-on-tests-get-slower
-expected_outcome: The session loads the tmb-self-improving skill.

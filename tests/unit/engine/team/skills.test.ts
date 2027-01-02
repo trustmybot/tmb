@@ -34,6 +34,7 @@ const SHIPPED = [
   "tmb-paper-review",
   "tmb-code-cleanup",
   "tmb-self-improving",
+  "tmb-self-improvement",
   "tmb-codebase-upkeep",
   "tmb-truest",
   "tmb-spec",
@@ -41,7 +42,7 @@ const SHIPPED = [
 
 describe("tmb's own skills", () => {
   test("the list holds each skill once, in the order tmb writes them", () => {
-    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-software-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-parallel-sessions", "tmb-prompt-engineering", "tmb-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improving"]);
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-software-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-parallel-sessions", "tmb-prompt-engineering", "tmb-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improvement"]);
   });
 
   test("tmb-software-planning ships its title rule as a reference and names it where an issue, a task and a pull request get their titles", () => {
@@ -225,10 +226,11 @@ describe("tmb's own skills", () => {
     expect(planning.prompt.split("## After a close")[1]).toContain("references/delivery.md");
   });
 
-  test("tmb-self-improving ships both its reference files, and no subagent role preloads it", () => {
-    const skill = SKILLS.find(({ name }) => name === "tmb-self-improving")!;
+  test("tmb-self-improvement ships both its reference files, and no subagent role preloads it", () => {
+    const skill = SKILLS.find(({ name }) => name === "tmb-self-improvement")!;
     const text = (file: string) => readFileSync(path.join(SKILLS_DIR, skill.name, file), "utf8");
-    expect(skill.references).toEqual(["references/code-review.md", "references/tests.md"].map((file) => ({ path: file, text: text(file) })));
+    for (const ref of skill.references!) expect(skill.prompt).toContain(`](${ref.path})`);
+    expect(skill.references).toEqual(["references/software-process-improvement.md", "references/test-process-improvement.md"].map((file) => ({ path: file, text: text(file) })));
     expect(SUBAGENT_ROLES.filter((role) => role.skills?.includes(skill.name))).toEqual([]);
   });
 

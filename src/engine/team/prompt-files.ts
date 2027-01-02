@@ -35,9 +35,9 @@ import planningReviewStrategy from "../../../prompts/skills/tmb-software-plannin
 import planningTitles from "../../../prompts/skills/tmb-software-planning/references/titles.md" with { type: "text" };
 import programming from "../../../prompts/skills/tmb-programming/SKILL.md" with { type: "text" };
 import recovery from "../../../prompts/skills/tmb-recovery/SKILL.md" with { type: "text" };
-import selfImprovingCodeReview from "../../../prompts/skills/tmb-self-improving/references/code-review.md" with { type: "text" };
-import selfImprovingTests from "../../../prompts/skills/tmb-self-improving/references/tests.md" with { type: "text" };
-import selfImproving from "../../../prompts/skills/tmb-self-improving/SKILL.md" with { type: "text" };
+import softwareProcessImprovement from "../../../prompts/skills/tmb-self-improvement/references/software-process-improvement.md" with { type: "text" };
+import testProcessImprovement from "../../../prompts/skills/tmb-self-improvement/references/test-process-improvement.md" with { type: "text" };
+import selfImprovement from "../../../prompts/skills/tmb-self-improvement/SKILL.md" with { type: "text" };
 import recoveryFailedCheckLesson from "../../../prompts/skills/tmb-recovery/references/failed-check-lesson.md" with { type: "text" };
 import promptEngineeringRoles from "../../../prompts/skills/tmb-prompt-engineering/references/roles.md" with { type: "text" };
 import promptEngineeringRules from "../../../prompts/skills/tmb-prompt-engineering/references/rules.md" with { type: "text" };
@@ -145,7 +145,7 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   },
   { name: "tmb-paper-review", main: paperReview, references: {} },
   { name: "tmb-code-cleanup", main: codeCleanup, references: {} },
-  { name: "tmb-self-improving", main: selfImproving, references: { "references/code-review.md": selfImprovingCodeReview, "references/tests.md": selfImprovingTests } },
+  { name: "tmb-self-improvement", main: selfImprovement, references: { "references/software-process-improvement.md": softwareProcessImprovement, "references/test-process-improvement.md": testProcessImprovement } },
 ];
 
 /** The rules, in file order. */
