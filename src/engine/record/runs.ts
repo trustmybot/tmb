@@ -71,7 +71,7 @@ export type Run = {
   effort: string | null;
   /** Where `effort` came from; null exactly when `effort` is. */
   effortSource: EffortSource | null;
-  /** The stopped run of the same role and task, or feature branch, that this one resumes. */
+  /** The run this one resumes: a stopped one of the same role and task, or feature branch, or the last run of its subagent on another task. */
   resumedFrom: string | null;
   /** Why a stopped run stopped, when tmb knows; never set on a finished run. */
   stopCause: StopCause | null;
