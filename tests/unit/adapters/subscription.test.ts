@@ -181,8 +181,9 @@ for (const live of ["weekly", "five_hour"] as const) {
           return { gate, done };
         });
         for (const index of order) {
-          writes[index].gate.resolve(auth);
-          await writes[index].done;
+          const write = writes[index]!;
+          write.gate.resolve(auth);
+          await write.done;
         }
         const quota = await source.readSnapshot(env, async () => auth);
         expect(quota[live]?.used).toBe(90);
