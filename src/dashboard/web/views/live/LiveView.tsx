@@ -2,8 +2,10 @@ import type { LiveProjects, LiveWork } from '../../api/index.ts';
 import { exactCount, Loading, readNaming, taskCount, useFold, useRepoFilter, useRepoRead } from '../../shared/index.ts';
 import { Disclosure } from '../../ui/index.ts';
 import { FrozenNotice, Live } from './Live.tsx';
+import { ProjectBar } from './ProjectBar.tsx';
 import { useAskedSearch } from './projectChoice.ts';
 import { Projects } from './Projects.tsx';
+import { needsYouCount } from './projectWords.ts';
 
 const FOLD_LABEL = 'Conversations and Open Tasks';
 
@@ -34,14 +36,17 @@ export function LiveView() {
   const projects = useRepoRead<LiveProjects>(readNaming('live-projects', { search: useAskedSearch() }), { keepPrevious: true });
   const { repos } = useRepoFilter();
   return (
-    <Loading q={{ data: live.data, error: live.error }}>
-      {(work) => (
-        <div className="min-w-0 space-y-6">
-          <FrozenNotice frozen={work.frozen} />
-          <Loading q={{ data: projects.data, error: projects.error }}>{(answer) => <Projects answer={answer} home={work.project} />}</Loading>
-          <LiveFold work={work} inWorkspace={repos.length > 0} />
-        </div>
-      )}
-    </Loading>
+    <div className="min-w-0 space-y-6">
+      {live.data !== undefined && <FrozenNotice frozen={live.data.frozen} />}
+      <ProjectBar needsYou={projects.data === undefined ? null : needsYouCount(projects.data.projects)} />
+      <Loading q={{ data: live.data, error: live.error }}>
+        {(work) => (
+          <>
+            <Loading q={{ data: projects.data, error: projects.error }}>{(answer) => <Projects answer={answer} home={work.project} />}</Loading>
+            <LiveFold work={work} inWorkspace={repos.length > 0} />
+          </>
+        )}
+      </Loading>
+    </div>
   );
 }

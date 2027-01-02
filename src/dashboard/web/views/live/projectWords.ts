@@ -1,6 +1,6 @@
 // What the Live page's projects say in words: the title and the reason of each piece of work, the counts on a card, and what changed together.
 import type { FinishedItem, LiveItem, LiveProject, LiveProjects } from '../../api/index.ts';
-import { capitalized, exactCount, hrefFor } from '../../shared/index.ts';
+import { capitalized, exactCount, hrefFor, sessionWords } from '../../shared/index.ts';
 
 const LEADING_EMOJI = /^(?:[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]+\s*)+/u;
 const COMMIT_PREFIX = /^(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([^)]*\))?!?:\s+/i;
@@ -83,8 +83,17 @@ export const groupsOf = (project: LiveProject, days: number): Group[] => [
   { key: 'finished', label: 'Finished', note: `In the last ${days} days`, empty: 'Nothing was finished.', entries: project.finished.map(entryOfPullRequest) },
 ];
 
-/** A card's counts, each a status and its words; what needs the user and what waits are left out at 0. */
-export function chipsOf({ counts }: LiveProject): { status: string; words: string }[] {
+const isDecision = ({ reason }: LiveProject['blocked'][number]): boolean => reason === 'decision';
+
+/** The counts of what a project's groups list, which a search narrows. */
+function listedCounts({ blocked, planned, finished }: LiveProject): Omit<LiveProject['counts'], 'now'> {
+  const needsYou = blocked.filter(isDecision).length;
+  return { needs_you: needsYou, waiting: blocked.length - needsYou, planned: planned.length, finished: finished.length };
+}
+
+/** A card's counts, each a status and its words: the whole project's, or during a search what its groups list. What needs the user and what waits are left out at 0. */
+export function chipsOf(project: LiveProject, isSearching: boolean): { status: string; words: string }[] {
+  const counts = isSearching ? listedCounts(project) : project.counts;
   return [
     ...(counts.needs_you > 0 ? [{ status: 'decision_waits', words: `${exactCount(counts.needs_you)} ${counts.needs_you === 1 ? 'needs' : 'need'} you` }] : []),
     ...(counts.waiting > 0 ? [{ status: 'waiting', words: `${exactCount(counts.waiting)} waiting` }] : []),
@@ -105,9 +114,18 @@ export function togetherWords({ name, kind }: LiveProject, { links, days }: Pick
 /** The blocked work that waits for the user's decision, each project with its own. */
 export const decisionsOf = (projects: readonly LiveProject[]): { project: LiveProject; entries: Entry[] }[] =>
   projects.flatMap((project) => {
-    const entries = project.blocked.filter(({ reason }) => reason === 'decision').map(entryOfIssue);
+    const entries = project.blocked.filter(isDecision).map(entryOfIssue);
     return entries.length === 0 ? [] : [{ project, entries }];
   });
+
+/** How many issues wait for the user's decision, one of two projects counted once. */
+export const needsYouCount = (projects: readonly LiveProject[]): number => new Set(decisionsOf(projects).flatMap(({ entries }) => entries.map(({ id }) => id))).size;
+
+/** The name of the project's conversation, null when it is the project's own. */
+export const conversationName = ({ name, conversation }: Pick<LiveProject, 'name' | 'conversation'>): string | null => {
+  const words = conversation === null ? null : sessionWords(conversation);
+  return words === name ? null : words;
+};
 
 const OUTCOMES_HEADING = /^##[ \t]+Required outcomes\b/im;
 const GOAL_HEADING = /^\s*#{1,6}[ \t]+Goal[ \t]*$/im;

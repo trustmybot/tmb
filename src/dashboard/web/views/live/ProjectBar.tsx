@@ -5,8 +5,8 @@ import { SEARCH_MAX, showOnlyNeedsYou, useIsOnlyNeedsYou, useTypedSearch } from 
 const SEARCH_LABEL = 'Find a goal, a result, a blocker or a decision';
 const NEEDS_YOU_LABEL = 'Needs you';
 
-/** The search over every project's work, and the button that leaves only what waits for the user. */
-export function ProjectBar({ needsYou }: { needsYou: number }) {
+/** The search over every project's work, and the button that leaves only what waits for the user; `needsYou` is how much that is, null until a read says. */
+export function ProjectBar({ needsYou }: { needsYou: number | null }) {
   const { typed, type } = useTypedSearch();
   const isOnlyNeedsYou = useIsOnlyNeedsYou();
   return (
@@ -33,7 +33,7 @@ export function ProjectBar({ needsYou }: { needsYou: number }) {
         aria-pressed={isOnlyNeedsYou}
         onClick={() => showOnlyNeedsYou(!isOnlyNeedsYou)}
       >
-        {`${NEEDS_YOU_LABEL} (${needsYou})`}
+        {needsYou === null ? NEEDS_YOU_LABEL : `${NEEDS_YOU_LABEL} (${needsYou})`}
       </Button>
     </div>
   );

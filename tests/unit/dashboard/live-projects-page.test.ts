@@ -1,11 +1,13 @@
 // The Live page's projects as the page draws its two reads: the cards and their chips, the chosen project's four groups with each
-// reason in words, what needs the user, the words and the lines for projects that changed together, and the fold over what Live shows now.
+// reason in words, what needs the user, the words and the lines for projects that changed together, and the fold over what Live shows now. Then the page
+// mounted in happy-dom, whose reads answer again with changed data: what is open and the keyboard focus stay.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LiveItem, LiveProject, LiveProjects, LiveWork } from "../../../src/dashboard/answers/index.ts";
+import { closePageWindow, openPageWindow } from "../../lib/page-window.ts";
 import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -14,7 +16,7 @@ setDefaultTimeout(30_000);
 const LIVE = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "live");
 const { LiveView } = await import(path.join(LIVE, "LiveView.tsx"));
 const { NeedsYou } = await import(path.join(LIVE, "NeedsYou.tsx"));
-const { entryOfIssue, goalOf, plainTitle, togetherWords } = await import(path.join(LIVE, "projectWords.ts"));
+const { chipsOf, entryOfIssue, goalOf, groupsOf, plainTitle, togetherWords } = await import(path.join(LIVE, "projectWords.ts"));
 const { lanesOf, linesOf } = await import(path.join(LIVE, "projectLines.ts"));
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000 - 5_000).toISOString();
@@ -27,12 +29,21 @@ const DECISION = { reason: "decision", detail: null } as const;
 
 const WORK: LiveWork = { project: "shop", frozen: null, tasks_in_no_pull_request: 0, conversations: [], sessions: [], runs: [], tasks: [], last_run_at: null };
 
-function page(projects: LiveProject[], { links = [], work = {} }: { links?: LiveProjects["links"]; work?: Partial<LiveWork> } = {}): string {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
+const answerOf = (projects: LiveProject[], links: LiveProjects["links"] = []): LiveProjects => ({ days: 7, projects, links });
+
+/** The page's reads before the projects' has answered. */
+function readsOf(work: Partial<LiveWork> = {}): QueryClient {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false, retryOnMount: false } } });
   client.setQueryData(["graph/repos"], { repos: [] });
   client.setQueryData(["live"], { ...WORK, ...work });
-  client.setQueryData(["live-projects"], { days: 7, projects, links } satisfies LiveProjects);
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(LiveView)));
+  return client;
+}
+const viewOver = (client: QueryClient) => createElement(QueryClientProvider, { client }, createElement(LiveView));
+
+function page(projects: LiveProject[], { links = [], work = {} }: { links?: LiveProjects["links"]; work?: Partial<LiveWork> } = {}): string {
+  const client = readsOf(work);
+  client.setQueryData(["live-projects"], answerOf(projects, links));
+  return renderToStaticMarkup(viewOver(client));
 }
 const cardOf = (html: string, name: string) => new RegExp(`<button [^>]*data-live-project="${name}".*?</button>`, "s").exec(html)![0];
 const groupOf = (html: string, key: string) => html.slice(html.indexOf(`data-live-group="${key}"`)).split(/(?=data-live-group=)/)[0]!;
@@ -56,6 +67,28 @@ describe("a project's card", () => {
     expect(chips("area/pay")).toEqual(["warn: 2 need you", "ok: 0 finished", "neutral: 0 planned"]);
   });
 
+  test("leaves out a conversation's name that is the project's own, which the app's logo then says", () => {
+    const own = project("area/cart", { conversation: { ...conversation, name: "area/cart" }, blocked: [item("I1", "Pick a price", DECISION)] });
+    for (const shown of [cardOf(page([own]), "area/cart"), renderToStaticMarkup(createElement(NeedsYou, { projects: [own], now: Date.now() }))]) {
+      expect(textOf(shown)).toContain("area/cartLast event 3 minutes ago");
+      expect(shown).toMatch(/aria-label="Codex: area\/cart"[^>]*data-app-logo="codex"/);
+    }
+    expect(html).toMatch(/aria-label="Codex"[^>]*data-app-logo="codex"/);
+  });
+
+  test("its chips count what its groups list during a search, and the whole project without one", () => {
+    const found = project("area/cart", {
+      counts: { now: 4, needs_you: 5, waiting: 6, planned: 3, finished: 9 },
+      blocked: [item("I1", "Pick a price", DECISION), item("I2", "Wait for it", { reason: "issue", detail: { issue_id: "I9", title: "Other" } } as const)],
+      finished: [{ pull_request_id: "P1", title: "Keep it", merged_at: ago(1), issues: [] }],
+    });
+    const words = (isSearching: boolean) => chipsOf(found, isSearching).map(({ words }: { words: string }) => words);
+    expect(words(true)).toEqual(["1 needs you", "1 waiting", "1 finished", "0 planned"]);
+    expect(words(false)).toEqual(["5 need you", "6 waiting", "9 finished", "3 planned"]);
+    expect(groupsOf(found, 7).map(({ entries }: { entries: unknown[] }) => entries.length)).toEqual([0, 2, 0, 1]);
+    expect(chipsOf(project("area/pay", { counts: found.counts }), true).map(({ words }: { words: string }) => words)).toEqual(["0 finished", "0 planned"]);
+  });
+
   test("the first is the chosen one, told by aria and an arrow, and its work follows it", () => {
     expect(cardOf(html, "area/cart")).toContain('aria-current="true"');
     expect(cardOf(html, "area/cart")).toContain("octicon-chevron-right");
@@ -68,6 +101,27 @@ describe("a project's card", () => {
     const headings = (projects: LiveProject[]) => [...page(projects).matchAll(/<h2 data-live-heading[^>]*>(.*?)<\/h2>/g)].map(([, words]) => words);
     expect(headings([project("api", { kind: "repo" }), project("area/cart")])).toEqual(["shop", "Other repos"]);
     expect(headings([project("api", { kind: "repo" })])).toEqual(["shop"]);
+  });
+});
+
+describe("the search field", () => {
+  const withRead = (key: string, error: Error | null) => {
+    const client = readsOf();
+    client.getQueryCache().build(client, { queryKey: [key] }).setState(error === null ? { data: undefined, status: "pending" } : { data: undefined, status: "error", error });
+    return renderToStaticMarkup(viewOver(client));
+  };
+
+  test.each([
+    ["the projects' read failed", "live-projects", new Error("the search is too long"), "the search is too long"],
+    ["the projects' read has not answered", "live-projects", null, "Loading…"],
+    ["the page's other read failed", "live", new Error("the record is locked"), "the record is locked"],
+  ])("stands over what takes the projects' place when %s, with no count of what needs you", (_, key, error, words) => {
+    const html = withRead(key, error);
+    expect(html).toMatch(/<input type="search"(?![^>]*disabled)/);
+    expect(html.indexOf('type="search"')).toBeLessThan(html.indexOf(words));
+    expect(textOf(html)).toContain(words);
+    expect(textOf(/<button[^>]*aria-pressed.*?<\/button>/s.exec(html)![0])).toBe("Needs you");
+    expect(html).not.toContain("data-live-project");
   });
 });
 
@@ -205,4 +259,90 @@ describe("a title and a goal", () => {
     expect(goalOf("## Required outcomes\n\n- [ ] One")).toBe("");
     expect(goalOf("")).toBe("");
   });
+});
+
+describe("a refresh with changed data", () => {
+  type El = { textContent: string | null; isConnected: boolean; dataset: Record<string, string>; focus(): void; blur(): void; click(): void; closest(selector: string): El | null; querySelector(selector: string): El | null; getAttribute(name: string): string | null };
+  const dom = globalThis as unknown as { document: { activeElement: El | null; body: El & { appendChild(el: El): void }; createElement(tag: string): El }; window: { location: { hash: string } }; IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const planned = (...ids: string[]) => ids.map((id) => item(id, `Issue ${id}`, PLANNED));
+  const cart = (extra: Partial<LiveProject>) => project("area/cart", extra);
+
+  /** Mounts the page over `projects` and hands `use` what presses an item, answers the read again and reads the page. */
+  async function mounted(projects: LiveProject[], use: (page: { find: (selector: string) => El | null; press: (selector: string) => Promise<void>; refresh: (projects: LiveProject[]) => Promise<void> }) => Promise<void>, hash = "#/live"): Promise<void> {
+    openPageWindow({ url: `http://127.0.0.1/${hash}`, width: 1400, height: 1000 });
+    const client = readsOf();
+    for (const id of ["I1", "I2"]) client.setQueryData([`issues/${id}`], { issue: { body: "Sell more." }, comments: [] });
+    const { createRoot } = await import("react-dom/client");
+    dom.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = dom.document.createElement("div");
+    dom.document.body.appendChild(host);
+    const root = createRoot(host as never);
+    const answer = (next: LiveProject[]) => act(async () => (client.setQueryData(["live-projects"], answerOf(next)), await Bun.sleep(1)));
+    const find = (selector: string) => host.querySelector(selector);
+    try {
+      client.setQueryData(["live-projects"], answerOf(projects));
+      await act(async () => root.render(viewOver(client)));
+      await use({ find, press: (selector) => act(async () => (find(selector)!.click(), await Bun.sleep(1))), refresh: answer });
+    } finally {
+      await act(async () => root.unmount());
+      client.clear();
+      await closePageWindow();
+    }
+  }
+  const buttonOf = (id: string) => `[data-live-item="${id}"] button`;
+  const focused = () => dom.document.activeElement;
+  const focusedItem = () => focused()?.closest("[data-live-item]")?.dataset["liveItem"] ?? null;
+
+  test("an open item stays open and focused under one added above it, and in the group it moves to", () =>
+    mounted([cart({ planned: planned("I1", "I2") })], async ({ find, press, refresh }) => {
+      await press(buttonOf("I2"));
+      await refresh([cart({ planned: planned("I0", "I1", "I2") })]);
+      expect(find('[data-live-group="planned"] [data-live-item="I2"] [data-live-context]')).not.toBeNull();
+      expect(focusedItem()).toBe("I2");
+      await refresh([cart({ planned: planned("I0", "I1"), blocked: [item("I2", "Issue I2", DECISION)] })]);
+      expect(find('[data-live-group="blocked"] [data-live-item="I2"] [data-live-context]')).not.toBeNull();
+      expect(focusedItem()).toBe("I2");
+    }));
+
+  test("an open item that is gone leaves the focus to its group's card, and with its project gone to the project now chosen", () =>
+    mounted([cart({ planned: planned("I1", "I2") }), project("area/pay")], async ({ press, refresh }) => {
+      await press(buttonOf("I2"));
+      await refresh([cart({ planned: planned("I1") }), project("area/pay")]);
+      expect(focused()?.dataset["liveGroup"]).toBe("planned");
+      await press(buttonOf("I1"));
+      await refresh([project("area/pay")]);
+      expect(focused()?.dataset["liveProject"]).toBe("area/pay");
+    }));
+
+  test("the focus the reader took off the page stays off it", () =>
+    mounted([cart({ planned: planned("I1", "I2") })], async ({ press, refresh }) => {
+      await press(buttonOf("I2"));
+      await act(async () => focused()!.blur());
+      await refresh([cart({ planned: planned("I1") })]);
+      expect(focused()).toBe(dom.document.body);
+    }));
+
+  test("the focused item of a long group stays drawn when those added above it pass the rows drawn at first", () =>
+    mounted([cart({ planned: planned(...Array.from({ length: 40 }, (_, at) => `I${at}`)) })], async ({ find, refresh }) => {
+      await act(async () => find(buttonOf("I29"))!.focus());
+      await refresh([cart({ planned: planned("N1", "N2", ...Array.from({ length: 40 }, (_, at) => `I${at}`)) })]);
+      expect(focusedItem()).toBe("I29");
+    }));
+
+  test("the project on view stays when another takes the first place, until the address names one", () =>
+    mounted([cart({ planned: planned("I1") }), project("area/pay")], async ({ find, press, refresh }) => {
+      await press(buttonOf("I1"));
+      await refresh([project("area/pay"), cart({ planned: planned("I1") })]);
+      expect(find("[data-live-work]")!.dataset["liveWork"]).toBe("area/cart");
+      expect(find('[data-live-item="I1"] [data-live-context]')).not.toBeNull();
+      await press('[data-live-project="area/pay"]');
+      expect(find("[data-live-work]")!.dataset["liveWork"]).toBe("area/pay");
+    }));
+
+  test("under Needs you, the focus of an item that is gone goes to its project's card", () =>
+    mounted([cart({ blocked: [item("I1", "Pick a price", DECISION), item("I2", "Pick a name", DECISION)] })], async ({ press, refresh }) => {
+      await press(buttonOf("I2"));
+      await refresh([cart({ blocked: [item("I1", "Pick a price", DECISION)] })]);
+      expect(focused()?.dataset["liveNeedsYou"]).toBe("area/cart");
+    }, "#/live?needs=you"));
 });

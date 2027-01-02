@@ -78,8 +78,11 @@
   --tmb-live-between: 4.5rem;
   --tmb-live-gap: 0.75rem;
   --tmb-live-pane-top: 1rem;
-  --tmb-live-group-least: 8rem;
-  --tmb-live-open-group-most: 30rem;
+  --tmb-live-group-least: 10rem;
+  --tmb-live-open-group-most: calc(0.6 * (100dvh - var(--tmb-dock-clearance) - var(--tmb-live-pane-top)));
+  --tmb-live-fade: 1.75rem;
+  --tmb-live-row-above: 0.5rem;
+  --tmb-live-row-below: 2.75rem;
   --tmb-full-card-layer: 60;
   --tmb-full-card-pad-x: var(--tmb-gutter);
   --tmb-full-card-pad-y: 0.875rem;
@@ -614,6 +617,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     /* Room for the cards' shadows, which the pane would cut off. */
     margin: -0.25rem -1rem -2rem;
     padding: 0.25rem 1rem 2rem;
+    scroll-padding-block: 0.25rem 2rem;
     overflow: hidden auto;
   }
   [data-wide] > .tmb-live-work > * {
@@ -628,7 +632,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     flex: 0 1 auto;
     min-height: var(--tmb-live-group-least);
   }
-  [data-wide] .tmb-live-group:is([data-live-group="planned"], [data-live-group="finished"])[data-long] {
+  [data-wide] .tmb-live-group[data-long]:where([data-live-group="planned"], [data-live-group="finished"]) {
     flex-shrink: 4;
   }
   [data-wide] .tmb-live-group:has([aria-expanded="true"]) {
@@ -639,6 +643,33 @@ html[data-tmb-reveal]::view-transition-new(root) {
     min-height: 0;
     overflow: hidden auto;
     border-radius: 0 0 var(--radius-card) var(--radius-card);
+    scroll-padding-block: var(--tmb-live-fade);
+  }
+  /* What a focused or an opened item is brought into view clear of: the page dock. */
+  html:has(.tmb-live-projects[data-wide]) {
+    scroll-padding-bottom: var(--tmb-dock-clearance);
+  }
+  /* The button is a row's title, and its row reaches past it. */
+  .tmb-live-row-button {
+    scroll-margin-block: var(--tmb-live-row-above) var(--tmb-live-row-below);
+  }
+  :is([data-live-group], [data-live-needs-you]):focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: 2px;
+  }
+  /* The rows fade where more of them lie past an edge. */
+  @media not (forced-colors: active) {
+    [data-wide] .tmb-live-rows:is([data-more-before], [data-more-after]) {
+      --tmb-live-fade-before: 0px;
+      --tmb-live-fade-after: 0px;
+      mask-image: linear-gradient(to bottom, transparent, #000 var(--tmb-live-fade-before), #000 calc(100% - var(--tmb-live-fade-after)), transparent);
+    }
+    [data-wide] .tmb-live-rows[data-more-before] {
+      --tmb-live-fade-before: var(--tmb-live-fade);
+    }
+    [data-wide] .tmb-live-rows[data-more-after] {
+      --tmb-live-fade-after: var(--tmb-live-fade);
+    }
   }
   .tmb-live-lines {
     position: absolute;

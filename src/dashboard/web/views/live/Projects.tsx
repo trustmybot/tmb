@@ -1,15 +1,14 @@
 import { ProjectIcon, SearchIcon } from '@primer/octicons-react';
-import { type CSSProperties, useLayoutEffect, useRef } from 'react';
+import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import type { LiveProject, LiveProjects } from '../../api/index.ts';
 import { Blankslate, Box, useMediaQuery, useMinute } from '../../ui/index.ts';
+import { useKeptFocus } from './keptPlace.ts';
 import { NeedsYou } from './NeedsYou.tsx';
-import { ProjectBar } from './ProjectBar.tsx';
 import { ProjectCard } from './ProjectCard.tsx';
 import { chooseProject, useAskedSearch, useChosenProject, useIsOnlyNeedsYou } from './projectChoice.ts';
 import { laneCount, lanesOf } from './projectLines.ts';
 import { ProjectLines } from './ProjectLines.tsx';
 import { ProjectWork } from './ProjectWork.tsx';
-import { decisionsOf } from './projectWords.ts';
 
 /** The width from which the chosen project's work stands beside the cards. */
 const WIDE_QUERY = '(min-width: 900px)';
@@ -38,6 +37,16 @@ function useHeldPlace(chosen: string | undefined) {
   };
 }
 
+/** The project whose work is shown: the one the address names, else the one shown already, which a refresh may have moved from the first place, else the first. */
+function useShownProject(listed: readonly LiveProject[]): LiveProject {
+  const named = useChosenProject();
+  const [shown, setShown] = useState({ named, name: '' });
+  const nameHeld = shown.named === named ? shown.name : null;
+  const project = listed.find(({ name }) => name === named) ?? listed.find(({ name }) => name === nameHeld) ?? listed[0]!;
+  if (shown.named !== named || shown.name !== project.name) setShown({ named, name: project.name });
+  return project;
+}
+
 function ProjectTree({ answer, home, now }: { answer: LiveProjects; home: string; now: number }) {
   const isWide = useMediaQuery(WIDE_QUERY);
   const named = useChosenProject();
@@ -45,7 +54,7 @@ function ProjectTree({ answer, home, now }: { answer: LiveProjects; home: string
   const root = useRef<HTMLDivElement>(null);
   const sections = sectionsOf(answer.projects, home);
   const listed = sections.flatMap(({ projects }) => projects);
-  const chosen = listed.find(({ name }) => name === named) ?? listed[0]!;
+  const chosen = useShownProject(listed);
   const holdPlace = useHeldPlace(chosen.name);
   const work = <ProjectWork key={chosen.name} project={chosen} answer={answer} isSearching={isSearching} isWide={isWide} now={now} />;
   const lanes = laneCount(lanesOf(listed.map(({ name }) => name), answer.links));
@@ -63,6 +72,7 @@ function ProjectTree({ answer, home, now }: { answer: LiveProjects; home: string
                     <ProjectCard
                       project={project}
                       isChosen={project === chosen}
+                      isSearching={isSearching}
                       isWide={isWide}
                       now={now}
                       onChoose={(card) => {
@@ -90,10 +100,10 @@ export function Projects({ answer, home }: { answer: LiveProjects; home: string 
   const now = useMinute();
   const search = useAskedSearch();
   const isOnlyNeedsYou = useIsOnlyNeedsYou();
-  const needsYou = new Set(decisionsOf(answer.projects).flatMap(({ entries }) => entries.map(({ id }) => id))).size;
+  const page = useRef<HTMLDivElement>(null);
+  const keepsFocus = useKeptFocus(page);
   return (
-    <>
-      <ProjectBar needsYou={needsYou} />
+    <div ref={page} className="min-w-0 outline-none" {...keepsFocus}>
       {isOnlyNeedsYou ? (
         <NeedsYou projects={answer.projects} now={now} />
       ) : answer.projects.length > 0 ? (
@@ -103,6 +113,6 @@ export function Projects({ answer, home }: { answer: LiveProjects; home: string 
           {search === '' ? <Blankslate icon={ProjectIcon} heading="No project has work yet." /> : <Blankslate icon={SearchIcon} heading="Nothing matches the search." description={`Nothing in the record holds every word of “${search}”.`} />}
         </Box>
       )}
-    </>
+    </div>
   );
 }

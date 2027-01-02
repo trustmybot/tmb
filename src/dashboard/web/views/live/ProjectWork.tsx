@@ -1,7 +1,8 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { LiveProject, LiveProjects } from '../../api/index.ts';
 import { LoadMoreOnScroll } from '../../shared/index.ts';
-import { Box, CounterLabel, HoverHighlight } from '../../ui/index.ts';
+import { Box, CounterLabel, HoverHighlight, useOverflow } from '../../ui/index.ts';
+import { focusedItemId, type OpenItems, useOpenItems } from './keptPlace.ts';
 import { type Entry, type Group, groupsOf, togetherWords } from './projectWords.ts';
 import { WorkItem } from './WorkItem.tsx';
 
@@ -10,13 +11,19 @@ const ROWS_AT_ONCE = 30;
 /** The most rows that stand whole beside the cards, where a longer group gives up height and scrolls. */
 const SHORT_ROWS = 3;
 
-export function WorkItems({ entries, now }: { entries: readonly Entry[]; now: number }) {
+export function WorkItems({ entries, openItems: { isOpen, toggle }, now }: { entries: readonly Entry[]; openItems: OpenItems; now: number }) {
   const [drawn, setDrawn] = useState(ROWS_AT_ONCE);
+  const box = useRef<HTMLDivElement>(null);
+  const overflow = useOverflow(box, 'y');
+  const focused = focusedItemId();
+  // A refresh that puts items before the one the reader is at never leaves it undrawn.
+  const reached = entries.reduce((last, { id }, at) => (id === focused || isOpen(id) ? at + 1 : last), 0);
+  if (reached > drawn) setDrawn(reached);
   return (
-    <div data-hover-highlight-host="rows" className="tmb-live-rows @container">
+    <div ref={box} data-hover-highlight-host="rows" data-more-before={overflow.before ? '' : undefined} data-more-after={overflow.after ? '' : undefined} className="tmb-live-rows @container">
       <ul>
         {entries.slice(0, drawn).map((entry) => (
-          <WorkItem key={entry.id} entry={entry} now={now} />
+          <WorkItem key={entry.id} entry={entry} isOpen={isOpen(entry.id)} onToggle={() => toggle(entry.id)} now={now} />
         ))}
       </ul>
       {drawn < entries.length && <LoadMoreOnScroll key={drawn} onMore={() => setDrawn(drawn + ROWS_AT_ONCE)} />}
@@ -25,7 +32,7 @@ export function WorkItems({ entries, now }: { entries: readonly Entry[]; now: nu
   );
 }
 
-function GroupCard({ group: { key, label, note, empty, entries }, isSearching, now }: { group: Group; isSearching: boolean; now: number }) {
+function GroupCard({ group: { key, label, note, empty, entries }, openItems, isSearching, now }: { group: Group; openItems: OpenItems; isSearching: boolean; now: number }) {
   const headingId = useId();
   return (
     <Box hoverHighlight={false} role="region" aria-labelledby={headingId} className="tmb-live-group min-w-0" data-live-group={key} data-long={entries.length > SHORT_ROWS ? '' : undefined}>
@@ -34,7 +41,7 @@ function GroupCard({ group: { key, label, note, empty, entries }, isSearching, n
         <CounterLabel>{entries.length}</CounterLabel>
         {note !== null && <span className="text-xs text-fg-muted">{note}</span>}
       </div>
-      {entries.length > 0 ? <WorkItems entries={entries} now={now} /> : <p className="px-4 py-3 text-sm text-fg-muted">{isSearching ? 'Nothing here matches the search.' : empty}</p>}
+      {entries.length > 0 ? <WorkItems entries={entries} openItems={openItems} now={now} /> : <p className="px-4 py-3 text-sm text-fg-muted">{isSearching ? 'Nothing here matches the search.' : empty}</p>}
     </Box>
   );
 }
@@ -45,6 +52,7 @@ type ProjectWorkProps = { project: LiveProject; answer: LiveProjects; isSearchin
 export function ProjectWork({ project, answer, isSearching, isWide, now }: ProjectWorkProps) {
   const together = togetherWords(project, answer);
   const headingId = useId();
+  const openItems = useOpenItems();
   return (
     <section aria-labelledby={headingId} className="tmb-live-work" data-live-work={project.name} data-tour="live-work">
       <div className={isWide || together !== null ? 'space-y-1' : 'sr-only'}>
@@ -52,7 +60,7 @@ export function ProjectWork({ project, answer, isSearching, isWide, now }: Proje
         {together !== null && <p className="text-xs text-fg-muted">{together}</p>}
       </div>
       {groupsOf(project, answer.days).map((group) => (
-        <GroupCard key={group.key} group={group} isSearching={isSearching} now={now} />
+        <GroupCard key={group.key} group={group} openItems={openItems} isSearching={isSearching} now={now} />
       ))}
     </section>
   );
