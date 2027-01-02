@@ -15,7 +15,7 @@ test("a desktop copy outside PATH cannot qualify a bare codex launch", async () 
     writeFileSync(file, "", { mode: 0o700 });
     await expect(readServerQuota({ HOME: home, PATH: home }, async () => {
       throw new Error("Probed a desktop binary");
-    })).rejects.toThrow("Codex unavailable");
+    })).resolves.toMatchObject({ reason: expect.stringContaining("absolute path in PATH") });
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
