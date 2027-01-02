@@ -33,7 +33,9 @@ test("repeated observations shift more launches to the larger subscription", () 
 
 test("inclusive caps, independent resets and missing required windows", () => {
   const limits = { a: { weekly: 90, five_hour: 80 } };
-  expect(() => subscriptionRoute([sample("a", 90, 80)], limits, now)).toThrow(new Date(now + 600_000).toISOString());
+  const blocked = sample("a", 90, 80);
+  blocked.quota.weekly.resetAt = now + 900_000;
+  expect(() => subscriptionRoute([blocked], limits, now)).toThrow(new Date(now + 600_000).toISOString());
   expect(() => subscriptionRoute([sample("a", 90, 0)], limits, now)).toThrow("weekly 90%");
   expect(() => subscriptionRoute([sample("a", 0, 80)], limits, now)).toThrow("five_hour 80%");
   expect(subscriptionRoute([sample("a", 89.99, 79.99)], limits, now).host).toBe("a");
@@ -101,4 +103,18 @@ test("time alone changes the winner and a millisecond matters before rounding", 
   expect(subscriptionRoute([a, b], {}, now).host).toBe("a");
   expect(subscriptionRoute([a, b], {}, now + 120_000).host).toBe("a");
   expect(subscriptionRoute([a, b], {}, now + 120_001).host).toBe("b");
+});
+
+test("evidence distinguishes the scoring reset from the peak used for caps", () => {
+  const a = sample("a", 80);
+  const weekly = { ...a.quota.weekly, scoringResetAt: now + 3_600_000 };
+  const candidate = { ...a, quota: { ...a.quota, weekly } };
+  const { evidence } = subscriptionRoute([candidate], { a: { weekly: 90 } }, now);
+  expect(evidence).toContain(`Decision at ${new Date(now).toISOString()}`);
+  expect(evidence).toContain(`scoring reset ${new Date(weekly.scoringResetAt).toISOString()}`);
+  expect(evidence).toContain("limited by weekly at 10 percentage points/hour");
+  expect(() => subscriptionRoute([candidate], { a: { weekly: 80 } }, now))
+    .toThrow(`Next blocked window resets ${new Date(weekly.resetAt).toISOString()}`);
+  weekly.scoringResetAt = now;
+  expect(() => subscriptionRoute([candidate], {}, now)).toThrow("expired");
 });
