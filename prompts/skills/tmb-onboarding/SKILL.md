@@ -18,6 +18,7 @@ Copy this list into your working notes and tick each item as you finish it. An i
 - [ ] The base branch, checks and shared folders worked out for every repo (Step 2)
 - [ ] Those and tmb's defaults stored (Step 3)
 - [ ] The dependencies installed in the main folder (Step 3)
+- [ ] The checks nobody named tried on the base branch, and those that pass stored (Step 3)
 - [ ] The questions worth asking picked, and answered by the user (Step 4)
 - [ ] The user told what was set, and that they can change it by asking (Step 5)
 ```
@@ -30,12 +31,26 @@ Wait for: tmb's `recommended` values for what is still unset (the account, issue
 ### Step 2: Work out your values
 From Step 1 and from the project's CI and scripts: the branch pull requests merge into, and the commands that test, type-check and lint. From the project's install step: the shared folders, such as `node_modules` or `.venv`. In a workspace of several repos, each repo has its own.
 
+Call MCP tool: `settings_get`
+Parameters: none
+Wait for: `detected.check_details`, in a workspace under each repo of `detected.repos`, and `check_notes`, the CI tmb did not read and what it left out: read that CI yourself. Sort the checks:
+
+| The check | What you do |
+|---|---|
+| `proven` is true: the repo or its CI names it | Store it in Step 3. |
+| `proven` is false: a usual command of the language that nobody named | Try it in Step 3 first, also when `recommended` holds it. |
+| It has `missing`: its tool is not on the machine | Do not store it. Tell the user the tool and how to install it (Step 5). |
+
 Read the repo's lint config too. Where its linter lacks rules for magic numbers and repeated literals, such as ESLint's `no-magic-numbers`, `sonarjs/no-duplicate-string` or Ruff's `PLR2004`, recommend turning them on in that linter: the user decides, and a task changes the config. No lint tool of tmb's is added, and a repo with no linter gets no recommendation.
 
 ### Step 3: Apply the values
 Call MCP tool: `settings_set`
 Parameters: base_branch, checks, shared_folders (from Step 2); in a workspace, only `repos`, with each repo's base_branch, checks and shared_folders under `repos`. Pass the account, sync, labels, types and fields that `recommended` holds as they are, with no word from the user, unless the user already said otherwise, and leave out what you ask in Step 4; in a workspace, a repo's lists go in that repo's same `repos` entry
-Wait for: the stored settings. Then install the dependencies in the main folder, so every task worktree has folders to link.
+Wait for: the stored settings. Leave the checks not proven out of this call. Then install the dependencies in the main folder, so every task worktree has folders to link.
+
+When Step 2 left checks to try, Call MCP tool: `check_dry_run`
+Parameters: commands (the checks not proven whose tool is there); in a workspace, `repo`, one call for each
+Wait for: each command's result on the base branch. Then `settings_set` with checks, the list in force and the commands that passed; leave out each that failed, and say so in Step 5. In a workspace, pass the repo's whole `repos` entry again.
 
 ### Step 4: Ask what needs the user
 Read `may_ask` from the top of each group and pick a question only for one of these reasons:
@@ -57,7 +72,7 @@ Else ask nothing: never fill a group for its own sake. Ask nothing about a value
 ### Step 5: Report
 Where Step 1 gave `unread_lists`, pass it on: a later `settings_questions` recommends those repos' lists once they can be read.
 
-Tell the user what you applied and why: the base branch, the checks, the shared folders, and each of tmb's defaults, such as the login taken as theirs and that everyone's issues and pull requests come in. Say you change any value when they ask. In an unattended run, name each value in your answer instead.
+Tell the user what you applied and why: the base branch, the checks, with those left out because they fail on the base branch or their tool is missing and how to install it, the shared folders, and each of tmb's defaults, such as the login taken as theirs and that everyone's issues and pull requests come in. Say you change any value when they ask. In an unattended run, name each value in your answer instead.
 
 When the user asks for a change, Call MCP tool: `settings_set` with it:
 

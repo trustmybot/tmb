@@ -145,7 +145,7 @@ The folder you run `tmb init` in decides the project's shape ([One record, one o
 
 In a workspace init also:
 
-- Finds the repos up to two folders down and stores them in the `repos` setting, each with the base branch its own git points at and the checks found in it. It records each top-level folder that is not a repo as `{"git": false}`, and leaves it alone. Its log has a line for each repo or folder it added, with where a base branch came from, and for each one it dropped because it is gone. A repo's policy set before is kept. A repo folder renamed or moved inside the workspace is the same repo when its first commit is that of exactly one repo gone from the scan: the log says `Renamed repo <old> to <new>: the same first commit <short sha>.` in place of the drop and add lines, the repo keeps its record and its policy moves to the new name. A new folder that matches several gone repos is added, and init names the ones that matched; a second clone of a repo still there is always a new repo.
+- Finds the repos up to two folders down and stores them in the `repos` setting, each with the base branch its own git points at and the checks that the repo or its CI names and whose tool is on the machine. It records each top-level folder that is not a repo as `{"git": false}`, and leaves it alone. Its log has a line for each repo or folder it added, with where a base branch came from and which checks it found and did not store, with why, and for each one it dropped because it is gone. A repo's policy set before is kept. A repo folder renamed or moved inside the workspace is the same repo when its first commit is that of exactly one repo gone from the scan: the log says `Renamed repo <old> to <new>: the same first commit <short sha>.` in place of the drop and add lines, the repo keeps its record and its policy moves to the new name. A new folder that matches several gone repos is added, and init names the ones that matched; a second clone of a repo still there is always a new repo.
 - Writes git's pre-push hook into each repo that is not exempt, and `tmb remove` deletes each. The hook is shared by every worktree of that repo, so a session already working there meets the gate at its next push.
 - Has each repo's code graph built from its own base branch, in the background.
 
@@ -175,7 +175,18 @@ When a planner's session starts and the base branch or the checks is empty, the 
 
 With several sessions at work, you can give one an area in your own words, such as "you own Dashboard". The planner records it with `settings_set` as `session_areas`, a list of labels such as `["area/dashboard"]`; it replaces that session's list, and `[]` gives the areas up. That session's start then lists those areas' open issues first, and the conversation keeps them through a compaction, a resume, a restart, a `/clear` and an edited message. A forked chat is a new conversation and owns none. It is refused for a label no list holds and no issue carries, and in an unattended run. `settings_get` shows `session_areas` when the session owns some.
 
-The checks tmb finds in a project, to suggest: the `lint`, `typecheck` and `test` scripts of `package.json`, run with bun, npm, pnpm or yarn as the lockfile shows; `pytest` for a Python project; `cargo test` for Rust; `go test ./...` for Go. The base branch it suggests is the one origin names as its default, else the current branch, else `main`. To name a role's model to the planner, or its local server: [2_ONBOARD.md](../flows/2_ONBOARD.md#models-at-setup).
+The checks tmb finds in a repo, to suggest. It runs none of them while it looks:
+
+| Where it looks | What it suggests |
+|---|---|
+| `package.json` | The scripts `lint`, `typecheck`, `test` and `check`, and those such as `lint:boundaries`, `test:lint` and `format:check`, run with bun, npm, pnpm or yarn as the nearest lockfile shows. Never one that writes, watches or releases, or needs a browser, a container or a login, by its name or by what it runs. |
+| The CI: `.github/workflows` and `.gitlab-ci.yml` | The steps that run on a pull request, when the step is one line that starts with a known check tool or such a script, and holds no expression, variable, secret or redirect. A job with services is left out. |
+| The language's project file | Its usual commands. Rust: `cargo test`, `cargo fmt --check`, `cargo clippy`. Go: `go test ./...`, `gofmt -l .` in a form that fails when it lists a file, `go vet ./...`. Python: `pytest`, and `ruff check`, `ruff format --check` or `mypy` when the project's config names the tool. One whose tool the CI already runs in that folder is left out. |
+
+- **Subfolders.** Project files count up to three folders down, when git tracks them. Folders of test data or others' code, such as `fixtures`, `examples` and `vendor`, do not. The command runs in its folder: `cd rust && cargo test`. A Cargo or JavaScript workspace is suggested at its root only.
+- **Details.** `settings_get` lists the commands in `detected.checks` and, in `detected.check_details`, says of each where it comes from (`from`), whether the repo or its CI names it (`proven`) and, when its tool is not on the PATH, the tool and how to install it (`missing`). `detected.check_notes` names the CI tmb did not read, and says when more than 20 commands were found and the rest left out.
+
+The base branch it suggests is the one origin names as its default, else the current branch, else `main`. To name a role's model to the planner, or its local server: [2_ONBOARD.md](../flows/2_ONBOARD.md#models-at-setup).
 
 ### Settings
 
