@@ -471,7 +471,7 @@ export interface HostAdapter {
 }
 
 export type QuotaWindow = { used: number; resetAt: number };
-export type SubscriptionQuota = { source: string; observedAt: number; five_hour?: QuotaWindow; weekly?: QuotaWindow };
+export type SubscriptionQuota = { account: string; source: string; observedAt: number; five_hour?: QuotaWindow; weekly?: QuotaWindow };
 
 /** Native tools report percentages and Unix seconds. A reset outside its window cannot describe current usage. */
 export function quotaWindow(used: unknown, seconds: unknown, minutes: number, now: number): QuotaWindow {

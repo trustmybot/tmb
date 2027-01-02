@@ -24,6 +24,9 @@ export async function dispatchPlan(
     const managed = role === WORKER || role === REVIEWER;
     const configured = hostsSetUp(settings);
     const pinned = "resume" in request ? plan(store).host : request.host;
+    if (pinned !== undefined && !configured.includes(pinned)) {
+      throw new HandlerError("refused", `--host: choose a configured host, got ${JSON.stringify(pinned)}`);
+    }
     if ("review" in request && request.review === PANEL_REVIEW && !pinned) {
       throw new HandlerError("refused", "Use the panel command with --host from feature_brief");
     }
@@ -60,7 +63,10 @@ export async function dispatchPlan(
         if (start.api || start.local || start.paidProvider || start.host !== host) {
           throw new HandlerError("refused", "Choose a hosted subscription model without API billing or a local server");
         }
-        plans.set(host, start);
+        if (!quota.account || ("resume" in request && start.options.subscriptionAccount !== quota.account)) {
+          throw new HandlerError("refused", "Cannot verify the original subscription. Sign back in or start a new run.");
+        }
+        plans.set(host, { ...start, options: { ...start.options, subscriptionAccount: quota.account } });
         return { host, lastStart, quota };
       } catch (error) {
         if (!(error instanceof HandlerError)) throw error;

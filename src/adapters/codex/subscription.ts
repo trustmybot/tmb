@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { version } from "../../engine/index.ts";
 import { isObject } from "../common/index.ts";
 import { type QuotaProbe, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
@@ -16,6 +17,7 @@ export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe)
   const program = codexProgram(env.PATH ?? "", appFolders(env));
   if (!program) throw new Error("Codex unavailable");
 
+  let binding: string | undefined;
   let plan: string | undefined;
   const reply = await probe(program, ["app-server"], env, (send) => {
     let expected = 1;
@@ -33,18 +35,19 @@ export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe)
         if (!isObject(account) || account.type !== "chatgpt" || typeof account.email !== "string" || !account.email.trim() ||
             typeof account.planType !== "string" || !plans.has(account.planType)) throw new Error("Unverified subscription");
         plan = account.planType;
+        binding = createHash("sha256").update(JSON.stringify([account.email, plan])).digest("hex");
         send({ id: ++expected, method: "account/rateLimits/read" });
       } else {
         return result;
       }
     };
   });
-  if (!isObject(reply)) throw new Error("Missing limits");
+  if (!binding || !isObject(reply)) throw new Error("Missing limits");
   const limits = reply.rateLimitsByLimitId == null ? reply.rateLimits :
     isObject(reply.rateLimitsByLimitId) ? reply.rateLimitsByLimitId.codex : null;
   if (!isObject(limits) || (limits.limitId != null && limits.limitId !== HOST_ID) ||
       (limits.planType != null && limits.planType !== plan)) throw new Error("Unverified limits");
-  const quota: SubscriptionQuota = { source: "codex app-server", observedAt: Date.now() };
+  const quota: SubscriptionQuota = { account: binding, source: "codex app-server", observedAt: Date.now() };
   for (const window of [limits.primary, limits.secondary]) {
     if (window == null) continue;
     if (!isObject(window)) throw new Error("Invalid window");

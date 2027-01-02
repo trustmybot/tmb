@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { takeLock } from "../../engine/index.ts";
 import { homeFolder, isObject } from "../common/index.ts";
 import { type QuotaProbe, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
 
@@ -34,10 +35,10 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
   }
 
   // Rebuild the public result on both paths. Neither the status line nor the file is trusted.
-  function normalize(input: unknown, observedAt: number, stored: boolean): SubscriptionQuota {
+  function normalize(input: unknown, account: string, observedAt: number, stored: boolean): SubscriptionQuota {
     const now = Date.now();
     if (!isObject(input) || !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now) throw new Error("Invalid observation");
-    const quota: SubscriptionQuota = { source: "claude-code statusLine", observedAt };
+    const quota: SubscriptionQuota = { account, source: "claude-code statusLine", observedAt };
     for (const key of ["five_hour", "weekly"] as const) {
       const window = input[!stored && key === "weekly" ? "seven_day" : key];
       if (window == null) continue;
@@ -55,13 +56,28 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     if (!isObject(input)) throw new Error("Invalid status line");
     const observedAt = Date.now();
     const account = await identity(env, probe);
-    const quota = normalize(input.rate_limits, observedAt, false);
+    const quota = normalize(input.rate_limits, account, observedAt, false);
     const file = snapshotFile(env, true);
     const temporary = file + "." + randomUUID();
+    // All recorders share this directory. Keep host I/O outside the publication lock.
+    const lock = file + ".lock";
+    let release = takeLock(lock);
+    for (let attempt = 0; !release && attempt < 100; attempt++) {
+      await Bun.sleep(10);
+      release = takeLock(lock);
+    }
+    if (!release) throw new Error("Quota file busy");
     try {
-      writeFileSync(temporary, JSON.stringify({ account, ...quota }), { flag: "wx", mode: 0o600 });
+      if (existsSync(file)) {
+        const info = lstatSync(file);
+        if (!info.isFile() || info.size > 4096) throw new Error("Unsafe quota file");
+        const previous: unknown = JSON.parse(readFileSync(file, "utf8"));
+        if (isObject(previous) && typeof previous.observedAt === "number" && previous.observedAt >= observedAt) return;
+      }
+      writeFileSync(temporary, JSON.stringify(quota), { flag: "wx", mode: 0o600 });
       renameSync(temporary, file);
     } finally {
+      release();
       rmSync(temporary, { force: true });
     }
   }
@@ -73,10 +89,11 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
       throw new Error("Unsafe quota file");
     }
     const saved: unknown = JSON.parse(readFileSync(file, "utf8"));
-    if (!isObject(saved) || typeof saved.observedAt !== "number" || saved.account !== await identity(env, probe)) {
+    const account = await identity(env, probe);
+    if (!isObject(saved) || typeof saved.observedAt !== "number" || saved.account !== account) {
       throw new Error("Account mismatch");
     }
-    return normalize(saved, saved.observedAt, true);
+    return normalize(saved, account, saved.observedAt, true);
   }
   return { readSnapshot, recordSnapshot };
 }

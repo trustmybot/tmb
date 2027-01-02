@@ -1997,13 +1997,13 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
     probes = [];
     errors = [];
     for (const program of ["claude", "codex"]) {
-      writeFileSync(path.join(project, program), `#!/bin/sh\nprintf '%s\\n' "$@" > "$HOME/${program}.args"\n`, { mode: 0o755 });
+      writeFileSync(path.join(project, program), `#!/bin/sh\nprintf '%s\\n' "$@" > "$HOME/${program}.args"\nprintf %s "$TMB_START_OPTIONS" > "$HOME/options.json"\n`, { mode: 0o755 });
     }
     starter = new RoleStarter({ out: () => {}, err: (message) => errors.push(message) }, HOST_ADAPTERS, {
       env: { PATH: project, HOME: project, CODEX_THREAD_ID: "planner" },
       readQuota: async (host) => {
         probes.push(host);
-        return { source: "fake", observedAt: Date.now(), weekly: { used: host === "codex" ? 90 : used, resetAt: Date.now() + 60_000 } };
+        return { account: "a".repeat(64), source: "fake", observedAt: Date.now(), weekly: { used: host === "codex" ? 90 : used, resetAt: Date.now() + 60_000 } };
       },
       stdin: {}, readStdin: async () => "", once: () => {},
     });
@@ -2019,12 +2019,21 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
     }
     writeSettings(project, { host_roles, work_balancer: { enabled: true }, role_models: { "claude-code": { [role]: pair } } });
     expect(await starter.start(project, { role, prompt }), errors.join("\n")).toBe(0);
+    expect(JSON.parse(readFileSync(path.join(project, "options.json"), "utf8")).subscriptionAccount).toBe("a".repeat(64));
     expect(probes.sort()).toEqual(["claude-code", "codex"]);
     expect(existsSync(path.join(project, "codex.args"))).toBe(false);
     const args = readFileSync(path.join(project, "claude.args"), "utf8");
     expect(args).toContain("--model\nsonnet\n--effort\nhigh");
     expect(args).toContain('"apiKeyHelper":""');
     expect(withStore((store) => readSettings(store).host_roles)).toEqual(host_roles);
+  });
+
+  test("an empty pin is refused before probing", async () => {
+    const prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
+    writeSettings(project, { host_roles, work_balancer: { enabled: true } });
+    expect(await starter.start(project, { role: "worker", prompt, host: "" })).toBe(1);
+    expect(probes).toEqual([]);
+    expect(errors.join(" ")).toContain("--host");
   });
 
   test("rechecks pins, retries and simultaneous starts without paid fallback", async () => {
@@ -2050,9 +2059,13 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
   });
 });
 
-test("resuming a subscription conversation checks its own cap before reserving the answer", async () => {
+for (const [scenario, original, used, refusal] of [
+  ["at cap", "a", 80, "weekly 80%"],
+  ["switched account", "b", 5, "original subscription"],
+  ["missing account proof", "", 5, "original subscription"],
+] as const) test(`resuming a subscription conversation refuses ${scenario} before reserving the answer`, async () => {
   const dir = project;
-  const host = "quota-resume";
+  const host = "quota-resume-" + (original || "unknown");
   const role = "designer";
   registerSubscriptionHost(host);
   registerRoleCommand(host, () => ({ argv: ["unused"] }));
@@ -2063,7 +2076,8 @@ test("resuming a subscription conversation checks its own cap before reserving t
     const session = store.openSession({ host, hostSessionId: "conversation", role, launchFolder: "." });
     const actor = { kind: "agent", role, host, session } as const;
     const runId = store.appendRun(actor, { role, host, billing: "subscription" });
-    store.bindRunAgent(actor, runId, "conversation", "start-" + runId, {});
+    const options = original ? { subscriptionAccount: original.repeat(64) } : {};
+    store.bindRunAgent(actor, runId, "conversation", "start-" + runId, options);
     const { id } = store.questions.ask(actor, { runId, question: "Which screen?" });
     store.endRun(actor, runId, { outcome: "stopped", stopCause: "input_required" });
     store.questions.answer(PLANNER, id, "Home", "planner");
@@ -2074,10 +2088,10 @@ test("resuming a subscription conversation checks its own cap before reserving t
     env: {}, stdin: {}, readStdin: async () => "", once: () => {},
     readQuota: async (id) => {
       expect(id).toBe(host);
-      return { source: "fixture", observedAt: Date.now(), weekly: { used: 80, resetAt: Date.now() + 10000 } };
+      return { account: "a".repeat(64), source: "fixture", observedAt: Date.now(), weekly: { used, resetAt: Date.now() + 10000 } };
     },
   });
   expect(await command.start(dir, { role, resume: id })).toBe(1);
-  expect(errors.join(" ")).toContain("weekly 80%");
+  expect(errors.join(" ")).toContain(refusal);
   expect(withStore((store) => store.questions.reservation(id))).toBeNull();
 });

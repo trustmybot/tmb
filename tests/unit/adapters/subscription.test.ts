@@ -52,7 +52,7 @@ afterEach(() => rmSync(home, { recursive: true, force: true }));
 test("app-server verifies subscription and maps windows by duration", async () => {
   const start = Date.now();
   const result = await readSubscriptionQuota("codex", env);
-  expect(result).toEqual({ source: "codex app-server", observedAt: expect.any(Number),
+  expect(result).toEqual({ account: expect.stringMatching(/^[a-f0-9]{64}$/u), source: "codex app-server", observedAt: expect.any(Number),
     five_hour: { used: 15, resetAt: resets * 1000 }, weekly: { used: 100, resetAt: resets * 1000 } });
   if ("observedAt" in result) expect(result.observedAt).toBeGreaterThanOrEqual(start);
 });
@@ -91,7 +91,7 @@ test("statusLine stores only normalized private usage and matches the current lo
   expect(text).not.toContain("rate_limits");
   if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
   const result = await readSubscriptionQuota("claude-code", env);
-  expect(result).toEqual({ source: "claude-code statusLine", observedAt: JSON.parse(text).observedAt,
+  expect(result).toEqual({ account: JSON.parse(text).account, source: "claude-code statusLine", observedAt: JSON.parse(text).observedAt,
     five_hour: { used: 0, resetAt: resets * 1000 }, weekly: { used: 42.5, resetAt: (resets + 7200) * 1000 } });
   for (const change of [{ orgId: "other" }, { email: "other" }, { subscriptionType: null }, { loggedIn: false },
     { authMethod: "api_key" }, { apiProvider: "bedrock" }, { apiKeySource: "ANTHROPIC_API_KEY" }, { email: "" }]) {
@@ -129,4 +129,16 @@ test("both host probes stop on timeout", async () => {
     expect(recordClaudeQuota(status, hung)).rejects.toThrow("Cannot record"),
     readSubscriptionQuota("codex", hung).then((result) => expect(result).toHaveProperty("reason")),
   ]);
+});
+
+test("a delayed identity check cannot roll back a newer capped snapshot", async () => {
+  const { statusLineSource } = await import("../../../src/adapters/claude-code/subscription.ts");
+  const source = statusLineSource("claude", []);
+  const gate = Promise.withResolvers<typeof auth>();
+  const earlier = source.recordSnapshot(status.replace("42.5", "89"), env, () => gate.promise);
+  await Bun.sleep(5);
+  await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+  gate.resolve(auth);
+  await earlier;
+  expect(await readSubscriptionQuota("claude-code", env)).toHaveProperty("weekly.used", 90);
 });
