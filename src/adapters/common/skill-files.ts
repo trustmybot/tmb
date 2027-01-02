@@ -9,6 +9,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync,
 import path from "node:path";
 import type { Skill } from "../../engine/index.ts";
 import { KEPT_GAP_END, MarkedFiles, type MarkedFilesResult } from "./marked-files.ts";
+import { shown } from "./record.ts";
 import type { TmbMark } from "./tmb-mark.ts";
 
 /** Where a host reads skills and how it knows tmb's: the skills folder from the project, the skill file's name, and tmb's mark. */
@@ -212,6 +213,18 @@ export class SkillFiles extends MarkedFiles<Skill> {
   /** Deletes each SKILL.md tmb marked, or those `only` keeps, with the reference files it names; a folder goes once it is empty, and the skills folder too. */
   override remove(projectDir: string, only: (file: string) => boolean = () => true): string[] {
     return this.removeSkills(projectDir, only, false);
+  }
+
+  override setUp(projectDir: string, skills: readonly Skill[]): string[] {
+    const former = this.filePath(projectDir, FORMER_IMPROVEMENT);
+    const migrating = skills.some(({ name }) => name === "tmb-self-improvement") && existsSync(former);
+    const lines = super.setUp(projectDir, skills);
+    if (migrating && !existsSync(former)) {
+      for (const ref of this.keptReferences(projectDir, FORMER_IMPROVEMENT)) {
+        lines.push(`${shown(projectDir, path.join(path.dirname(former), ref))} was kept during the self-improvement upgrade.`);
+      }
+    }
+    return lines;
   }
 
   formerCreatorFile(projectDir: string): string | undefined {

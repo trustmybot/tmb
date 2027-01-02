@@ -431,7 +431,8 @@ test.each(HOSTS)("migrates self-improvement and retains custom references on $id
   const roles = host.parts.roleFiles;
   roles.setUp(project.dir, subagentRolesOf(project.store, host.id));
   for (let pass = 0; pass < 2; pass++) {
-    host.setup(project.dir, ["tmb"]);
+    const messages = host.setup(project.dir, ["tmb"]);
+    expect(messages.some((line) => line.includes("tmb-self-improving/references/tests.md") && line.includes("kept"))).toBe(pass === 0);
     const saved = readFileSync(roles.filePath(project.dir, "coach"), "utf8");
     expect(saved).toContain(expected);
     expect(roles.gaps(project.dir, subagentRolesOf(project.store, host.id))).toEqual([]);
@@ -493,8 +494,13 @@ test.each(HOSTS)("checks the former skill's header, ownership and role on $id", 
   files.write(project.dir, [{ name: formerImprovement, description: "Learn", prompt: "Learn." }]);
   const old = files.filePath(project.dir, formerImprovement);
   const marked = readFileSync(old, "utf8");
-  put(old, marked.replace(formerImprovement, "wrong-name"));
-  expect((await search(client, formerImprovement)).matches).toEqual([]);
+  const coach = { name: "coach", prompt: "Use tmb-self-improving." };
+  for (const text of [content("wrong-name", "Personal"), content(formerImprovement, "Personal"), marked.replace(formerImprovement, "wrong-name")]) {
+    put(old, text);
+    expect((await search(client, formerImprovement)).matches).toEqual([]);
+    expect(roleSkillsText(project.dir, host.id, coach)).not.toContain(old);
+    expect(readFileSync(old, "utf8")).toBe(text);
+  }
   put(old, content(formerImprovement, "Private lessons"));
   project.store.recordExtensionInstall({ kind: "skill", name: formerImprovement, source: "project",
     attachments: [{ roles: ["worker"], copies: [path.relative(project.dir, path.dirname(old))] }] }, HUMAN);

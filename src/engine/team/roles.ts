@@ -135,16 +135,29 @@ const FORMER_NAMES_ALTERNATION = Object.keys(FORMER_NAMES)
   .map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
   .join("|");
 const FORMER_NAME_WORD = String.raw`(?<![A-Za-z0-9_-])(?:${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-])`;
-const HAS_FORMER_NAME = new RegExp(FORMER_NAME_WORD, "u");
+const EMPHASIZED_IMPROVEMENT = String.raw`(?<=(?<![A-Za-z0-9_-])_{1,3})(?=tmb-self-improving/)`;
+const HAS_FORMER_NAME = new RegExp(`${FORMER_NAME_WORD}|${EMPHASIZED_IMPROVEMENT}`, "u");
 const IMPROVEMENT_PATHS = new Map([
+  ["", ""],
   ["SKILL.md", "SKILL.md"],
   ["references/code-review.md", "references/software-process-improvement.md"],
   ["references/tests.md", "references/test-process-improvement.md"],
 ]);
+// Only former shipped headings are obsolete. Custom fragments may still be useful.
+const OBSOLETE_IMPROVEMENT_HEADINGS = new Set([
+  "learning-from-what-keeps-going-wrong", "instructions", "phase-1-while-you-work",
+  "step-1-note-what-tmb-does-not-record", "phase-2-look-back", "step-2-choose-the-kind-and-the-two-periods",
+  "step-3-read-the-first-part", "step-4-name-the-causes-and-one-change-for-each",
+  "step-5-try-each-change-on-the-second-part", "phase-3-change-it-and-look-again",
+  "step-6-report-and-confirm-any-changes", "step-7-make-the-change", "step-8-record-it",
+  "step-9-judge-the-earlier-changes", "examples", "troubleshooting",
+  "learning-from-slow-flaky-and-missing-tests", "learning-from-failed-reviews",
+  "where-the-evidence-is", "what-usually-lies-behind-it", "how-to-try-a-change", "do-not-learn-the-wrong-thing",
+]);
 const RETIRED_DIRECTORY = /(?:^|(?<=\/))(tmb-(?:(?:code|doc|system)-review|self-improving))\//u;
 const RETIRED_PATH = String.raw`tmb-(?:(?:code|doc|system)-review|self-improving)/[^\s<>()\[\]\x60"']*`;
 const PROMPT_NAME_PATTERN = new RegExp(
-  String.raw`(?<![A-Za-z0-9_-])(?:${RETIRED_PATH}|${CURRENT_SKILL_PATH}|${FORMER_SKILL_PATH}|(${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-]))`,
+  String.raw`(?:(?<![A-Za-z0-9_-])|${EMPHASIZED_IMPROVEMENT})(?:${RETIRED_PATH}|${CURRENT_SKILL_PATH}|${FORMER_SKILL_PATH}|(${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-]))`,
   "gu",
 );
 
@@ -169,13 +182,17 @@ function currentNamesIn(text: string, target?: { projectDir: string; host: strin
   const retiredPath = (value: string, name: string, context: "prose" | "markdown" | "code") => {
     if (keptSkills.has(name)) return value;
     const rest = value.slice(value.indexOf("/") + 1);
-    const file = rest.split(context === "markdown" ? /\\?[?#]/u : /[?#]/u, 1)[0]!;
+    const pathText = context === "prose" && name === "tmb-self-improving" ? rest.replace(/[.,;:!*_~]+$/u, "") : rest;
+    const file = pathText.split(context === "markdown" ? /\\?[?#]/u : /[?#]/u, 1)[0]!;
     const bare = context === "prose" ? file.replace(/[.,;:!]+$/u, "") : file;
     const normalized = context === "markdown" ? unescapeMarkdown(bare) : bare.replace(/\\\./gu, ".");
     if (keptRefs.get(name)?.includes(normalized)) return value;
     if (name === "tmb-self-improving") {
       const current = IMPROVEMENT_PATHS.get(normalized);
-      return current ? `tmb-self-improvement/${current}${rest.slice(bare.length)}` : value;
+      if (current === undefined) return value;
+      const suffix = pathText.slice(bare.length).replace(/\\?#(.*)$/u, (match, fragment: string) =>
+        OBSOLETE_IMPROVEMENT_HEADINGS.has(unescapeMarkdown(fragment).toLowerCase()) ? "" : match);
+      return `tmb-self-improvement/${current}${suffix}${rest.slice(pathText.length)}`;
     }
     const doc = name === "tmb-doc-review" && /^references\/(audit|models|toolchain)\.md$/u.test(normalized);
     if (!doc && normalized !== "SKILL.md") return value;

@@ -141,15 +141,15 @@ export function keptSkillFiles(projectDir: string, host: string, prompt: string)
   for (const name of promptWords(prompt)) {
     const replacement = FORMER_SKILLS[name];
     if (replacement !== "tmb-review" && replacement !== "tmb-self-improvement") continue;
-    const file = files.formerSkillFile(projectDir, name, SKILLS.find((skill) => skill.name === replacement)!);
-    if (file !== undefined) kept.set(name, file);
+    const root = realpathSync(projectDir);
+    const file = files.formerSkillFile(root, name, SKILLS.find((skill) => skill.name === replacement)!);
     // Setup can migrate a pristine copy, but a live role needs a file that exists today.
-    else if (replacement === "tmb-self-improvement" && !existsSync(files.file(projectDir, replacement))) {
-      const root = realpathSync(projectDir);
-      const former = files.file(root, name);
-      const header = skillHeader(root, former, name);
-      if (header && files.hasMark(header.text)) kept.set(name, former);
-    }
+    if (file === undefined && (replacement !== "tmb-self-improvement" || existsSync(files.file(root, replacement)))) continue;
+    const former = files.file(root, name);
+    const header = skillHeader(root, former, name);
+    if (file !== null && header && files.hasMark(header.text)) kept.set(name, former);
+    // Preserve personal destinations without granting permission to load them.
+    else if (file !== undefined) kept.set(name, null);
   }
   return kept;
 }

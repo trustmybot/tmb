@@ -215,9 +215,11 @@ test("preserves a long embedded text link while migrating a review instruction",
 
 test("keeps escaped custom review destinations and unrelated text intact", () => {
   const host = "test-retained-review-links";
+  mkdirSync(path.join(project, "tmb-code-review"));
+  writeFileSync(path.join(project, "tmb-code-review", "SKILL.md"), "---\nname: tmb-code-review\ndescription: Review\n---\n");
   registerSkillFile(host, undefined, undefined, {
     file: (dir, name) => path.join(dir, name, "SKILL.md"),
-    hasMark: () => false,
+    hasMark: () => true,
     formerSkillFile: (dir, name) => name === "tmb-code-review" ? path.join(dir, name, "SKILL.md") : undefined,
     keptReferences: () => ["references/audit.md"],
   });
@@ -250,3 +252,17 @@ test("migrates only known self-improvement paths in role prose, links and code",
     "Read `tmb-self-improvement/SKILL.md` and [mine](tmb-self-improving/references/private.md).",
   ].join("\n"));
 });
+
+for (const [before, after] of [
+  ["**tmb-self-improving/references/tests.md**.", "**tmb-self-improvement/references/test-process-improvement.md**."],
+  ["[guide](tmb-self-improving/references/tests.md?view=1#how-to-try-a-change)", "[guide](tmb-self-improvement/references/test-process-improvement.md?view=1)"],
+  ["__tmb-self-improving/references/code-review.md#where-the-evidence-is__,", "__tmb-self-improvement/references/software-process-improvement.md__,"],
+  ["`tmb-self-improving/SKILL.md#instructions`", "`tmb-self-improvement/SKILL.md`"],
+  ["tmb-self-improving/ and [folder](tmb-self-improving/)", "tmb-self-improvement/ and [folder](tmb-self-improvement/)"],
+  ["[time](tmb-self-improving/references/tests.md?q=1#where-does-time-go)", "[time](tmb-self-improvement/references/test-process-improvement.md?q=1#where-does-time-go)"],
+] as const) {
+  test(`migrates saved self-improvement path ${before}`, () => {
+    const role = withStore((store) => store.listRoles().find(({ name }) => name === "designer")!);
+    expect(createdSubagentRole({ ...role, prompt: "See " + before }).prompt).toStartWith("See " + after + "\n");
+  });
+}
