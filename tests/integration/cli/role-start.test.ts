@@ -2031,6 +2031,45 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
     expect(withStore((store) => readSettings(store).host_roles)).toEqual(host_roles);
   });
 
+  test("a worker starts on Claude Code using CLI quota without a status line", async () => {
+    const prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
+    const auth = { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "team",
+      email: "test@example.invalid", orgId: "sample" };
+    writeFileSync(path.join(project, "claude"), `#!${process.execPath}
+import { writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const args = process.argv.slice(2);
+if (args.join(" ") === "auth status --json") {
+  console.log(${JSON.stringify(JSON.stringify(auth))});
+} else if (args.includes("--no-session-persistence")) {
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { request_id, request } = JSON.parse(line);
+    const reset = new Date(Date.now() + 60 * 60_000).toISOString();
+    const response = request.subtype === "initialize"
+      ? { account: { email: ${JSON.stringify(auth.email)}, apiProvider: "firstParty", subscriptionType: "Claude Team" } }
+      : { subscription_type: "team", rate_limits_available: true,
+          rate_limits: { five_hour: { utilization: 10, resets_at: reset }, seven_day: null } };
+    console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id, response } }));
+  }
+} else {
+  writeFileSync(process.env.HOME + "/claude.args", args.join("\\n"));
+  writeFileSync(process.env.HOME + "/options.json", process.env.TMB_START_OPTIONS);
+}
+`, { mode: 0o755 });
+    writeFileSync(path.join(project, "codex"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    writeSettings(project, { host_roles, quota_balancer: { enabled: true }, role_models: { "claude-code": { worker: pair } } });
+    const actual = new RoleStarter({ out: () => {}, err: (message) => errors.push(message) }, HOST_ADAPTERS, {
+      env: { PATH: project, HOME: project, CODEX_THREAD_ID: "planner", ANTHROPIC_BASE_URL: "https://api.anthropic.com" },
+      stdin: {}, readStdin: async () => "", once: () => {},
+    });
+
+    expect(await actual.start(project, { role: "worker", prompt }), errors.join("\n")).toBe(0);
+    expect(errors.join("\n")).toContain("claude-code get_usage");
+    expect(readFileSync(path.join(project, "claude.args"), "utf8")).toContain("--model\nsonnet");
+    expect(JSON.parse(readFileSync(path.join(project, "options.json"), "utf8")).subscriptionAccount).toMatch(/^[a-f0-9]{64}$/u);
+    expect(existsSync(path.join(project, ".tmb-quota"))).toBe(false);
+  });
+
   test("an empty pin is refused before probing", async () => {
     const prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
     writeSettings(project, { host_roles, quota_balancer: { enabled: true } });

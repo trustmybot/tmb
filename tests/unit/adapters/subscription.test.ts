@@ -52,7 +52,7 @@ beforeEach(() => {
         console.log(process.env.AUTH);
         process.exit(0);
       }
-      if (process.env.CLAUDE_USAGE && process.argv[1].endsWith("/claude")) {
+      if (process.env.CLAUDE_USAGE && ${command === "claude"}) {
         const expected = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
           "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"];
         if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(expected)) process.exit(5);
@@ -114,6 +114,67 @@ test.each([{}, { ANTHROPIC_BASE_URL: "https://api.anthropic.com" }])(
         { type: "control_request", request_id: expect.any(String), request: { subtype: "get_usage", skip_behaviors: true } },
       ]);
   });
+
+test("Claude maps a single weekly window", async () => {
+  const reading = await readSubscriptionQuota("claude-code", {
+    ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { ...cliLimits, five_hour: null } }),
+  });
+  expect(reading).toHaveProperty("weekly.used", 42.5);
+  expect(reading).not.toHaveProperty("five_hour");
+});
+
+test("Claude scores windows that have not begun over their full duration", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  const unused = { utilization: 0, resets_at: null };
+  expect(await readSubscriptionQuota("claude-code", {
+    ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { five_hour: unused, seven_day: unused } }),
+  })).toMatchObject({
+    observedAt: now,
+    five_hour: { used: 0, resetAt: (Math.floor(now / 1000) + 5 * 3600) * 1000 },
+    weekly: { used: 0, resetAt: (Math.floor(now / 1000) + 7 * 24 * 3600) * 1000 },
+  });
+});
+
+test.each([
+  { utilization: null }, { utilization: -1 }, { utilization: 101 }, { utilization: "0" },
+  { resets_at: null }, { resets_at: "invalid" }, { resets_at: new Date(0).toISOString() },
+  { resets_at: new Date(Date.now() + 6 * 3600_000).toISOString() },
+])("Claude refuses an invalid CLI window with no snapshot (%j)", async (change) => {
+  const rate_limits = { ...cliLimits, five_hour: { ...cliLimits.five_hour, ...change } };
+  expect(await readSubscriptionQuota("claude-code", {
+    ...cliEnv(), CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits }),
+  })).toHaveProperty("reason");
+});
+
+test.each([
+  ["error answer", { CLAUDE_FAULT: "error" }],
+  ["unknown request ID", { CLAUDE_FAULT: "unknown id" }],
+  ["control request", { CLAUDE_FAULT: "control request" }],
+  ["timeout", { CLAUDE_FAULT: "timeout" }],
+  ["changed shape", { CLAUDE_USAGE: JSON.stringify({ subscription_type: "max", rateLimits: cliLimits }) }],
+  ["unavailable limits", { CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits_available: false, rate_limits: null }) }],
+  ["no windows", { CLAUDE_USAGE: JSON.stringify({ ...cliUsage, rate_limits: { five_hour: null, seven_day: null } }) }],
+] as const)("Claude falls back to a snapshot on %s", async (_scenario, extra) => {
+  const login = { ...cliEnv(), ...extra };
+  expect(await readSubscriptionQuota("claude-code", login)).toHaveProperty("reason");
+  await recordClaudeQuota(status, login);
+  const reading = await probeSubscriptionQuota("claude-code", login);
+  expect(reading).toMatchObject({ source: "claude-code statusLine", weekly: { used: 42.5 }, recheck: expect.any(Function) });
+  await recordClaudeQuota(status.replace("42.5", "90"), login);
+  expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
+});
+
+test.each([
+  ["email", { CLAUDE_ACCOUNT: JSON.stringify({ account: { ...cliAccount, email: "other@example.org" } }) }],
+  ["provider", { CLAUDE_ACCOUNT: JSON.stringify({ account: { ...cliAccount, apiProvider: "bedrock" } }) }],
+  ["token source", { CLAUDE_ACCOUNT: JSON.stringify({ account: { apiProvider: "firstParty", tokenSource: "fixture" } }) }],
+  ["API key source", { CLAUDE_ACCOUNT: JSON.stringify({ account: { ...cliAccount, apiKeySource: "fixture" } }) }],
+  ["plan", { CLAUDE_USAGE: JSON.stringify({ ...cliUsage, subscription_type: "team" }) }],
+] as const)("Claude refuses a different %s even with a snapshot", async (_field, extra) => {
+  await recordClaudeQuota(status, env);
+  expect(await readSubscriptionQuota("claude-code", { ...cliEnv(), ...extra })).toHaveProperty("reason");
+});
 
 test("app-server verifies subscription and maps windows by duration", async () => {
   const start = Date.now();
