@@ -7,7 +7,7 @@ const now = 1_800_000_000_000;
 const sample = (host: string, weekly: number, five = 0, lastStart = "") => ({
   host, lastStart, quota: {
     source: "fake", observedAt: now,
-    weekly: { used: weekly, resetAt: now + 900_000 },
+    weekly: { used: weekly, resetAt: now + 600_000 },
     five_hour: { used: five, resetAt: now + 600_000 },
   },
 });
@@ -79,3 +79,26 @@ for (const host of ["codex", "claude-code"]) {
     expect(result.evidence).toContain(`${host}: stale`);
   });
 }
+
+test("weekly points per hour favor a near reset unless a cap or short window limits it", () => {
+  const hour = 3_600_000;
+  const full = sample("a", 5);
+  full.quota.weekly.resetAt = now + 168 * hour;
+  const near = { host: "b", lastStart: "", quota: {
+    source: "fake", observedAt: now, weekly: { used: 85, resetAt: now + 2 * hour },
+  } };
+  expect(subscriptionRoute([full, near], {}, now).host).toBe("b");
+  expect(subscriptionRoute([full, near], { b: { weekly: 86 } }, now).host).toBe("a");
+  const constrained = { ...near, quota: { ...near.quota, five_hour: { used: 99, resetAt: now + 5 * hour } } };
+  expect(subscriptionRoute([full, constrained], {}, now).host).toBe("a");
+});
+
+test("time alone changes the winner and a millisecond matters before rounding", () => {
+  const a = sample("a", 80);
+  const b = sample("b", 90);
+  a.quota.weekly.resetAt = now + 600_000;
+  b.quota.weekly.resetAt = now + 360_000;
+  expect(subscriptionRoute([a, b], {}, now).host).toBe("a");
+  expect(subscriptionRoute([a, b], {}, now + 120_000).host).toBe("a");
+  expect(subscriptionRoute([a, b], {}, now + 120_001).host).toBe("b");
+});
