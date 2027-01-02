@@ -66,30 +66,32 @@ const probe: QuotaProbe = (program, args, env, start) => new Promise((resolve, r
   });
 });
 
-export async function readSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<SubscriptionQuota | { reason: string }> {
+type Reading = SubscriptionQuota | { reason: string };
+
+export async function readSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<Reading> {
+  const { recheck, ...quota } = await probeSubscriptionQuota(host, env);
+  return quota;
+}
+
+export async function probeSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<Reading & { recheck?: () => Reading }> {
   try {
     const source = statusLineOf(host);
-    if (source) return await source.readSnapshot(env, probe);
+    if (source) {
+      const { quota, recheck } = await source.readQuota(env, probe);
+      if (!recheck) return quota;
+      return { ...quota, recheck: () => {
+        try {
+          return recheck();
+        } catch {
+          return { reason: "Cannot recheck subscription quota. Check host sign-in and refresh usage." };
+        }
+      } };
+    }
     if (host === serverHost) return await readServerQuota(env, probe);
     return { reason: "Host has no subscription quota source" };
   } catch {
     return { reason: "Cannot verify current subscription quota. Check host sign-in and refresh usage." };
   }
-}
-
-type Reading = SubscriptionQuota | { reason: string };
-
-export async function probeSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<Reading & { recheck?: () => Reading }> {
-  const quota = await readSubscriptionQuota(host, env);
-  const source = statusLineOf(host);
-  if (!source || "reason" in quota) return quota;
-  return { ...quota, recheck: () => {
-    try {
-      return source.recheckSnapshot(env, quota.account);
-    } catch {
-      return { reason: "Cannot recheck subscription quota. Check host sign-in and refresh usage." };
-    }
-  } };
 }
 
 export async function recordStatusLine(host: string, stdin: string, env: NodeJS.ProcessEnv): Promise<void> {

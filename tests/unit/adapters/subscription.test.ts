@@ -18,6 +18,15 @@ const status = JSON.stringify({ token: "private-token", rate_limits: {
   five_hour: { used_percentage: 0, resets_at: resets },
   seven_day: { used_percentage: 42.5, resets_at: resets + 7200 },
 } });
+const cliAccount = { email: auth.email, apiProvider: "firstParty", subscriptionType: "Claude Max" };
+const cliLimits = {
+  five_hour: { utilization: 15, utilization_precise: 15.1, resets_at: new Date(resets * 1000 + 501).toISOString() },
+  seven_day: { utilization: 42.5, resets_at: new Date((resets + 7200) * 1000).toISOString() },
+};
+const cliUsage = { subscription_type: "max", rate_limits_available: true, rate_limits: cliLimits };
+const cliEnv = () => ({
+  ...env, CLAUDE_ACCOUNT: JSON.stringify({ account: cliAccount }), CLAUDE_USAGE: JSON.stringify(cliUsage),
+});
 const statesFile = () => path.join(home, ".tmb-quota", "claude-code-states.json");
 function claudeReport(session_id: string, total_api_duration_ms: number, used = 42.5) {
   return JSON.stringify({ ...JSON.parse(status.replace("42.5", String(used))), session_id, cost: { total_api_duration_ms } });
@@ -35,11 +44,35 @@ beforeEach(() => {
   env = { PATH: home, HOME: home, AUTH: JSON.stringify(auth), ACCOUNT: JSON.stringify(account), LIMITS: JSON.stringify(limits) };
   for (const command of ["claude", "codex"]) {
     writeFileSync(path.join(home, command), `#!${process.execPath}
+      import { appendFileSync } from "node:fs";
       import { createInterface } from "node:readline";
       if (process.env.HANG) await Bun.sleep(60000);
       const args = process.argv.slice(2).join(" ");
       if (args === "auth status --json") {
         console.log(process.env.AUTH);
+        process.exit(0);
+      }
+      if (process.env.CLAUDE_USAGE && process.argv[1].endsWith("/claude")) {
+        const expected = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+          "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"];
+        if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(expected)) process.exit(5);
+        console.log(JSON.stringify({ type: "system", subtype: "init" }));
+        const requests = [{ subtype: "initialize" }, { subtype: "get_usage", skip_behaviors: true }];
+        for await (const line of createInterface({ input: process.stdin })) {
+          appendFileSync(process.env.HOME + "/claude-requests", line + "\\n");
+          const { type, request_id, request } = JSON.parse(line);
+          if (type !== "control_request" || typeof request_id !== "string" ||
+              JSON.stringify(request) !== JSON.stringify(requests.shift())) process.exit(6);
+          const usage = request.subtype === "get_usage";
+          const fault = usage && process.env.CLAUDE_FAULT;
+          if (fault === "timeout") await Bun.sleep(60000);
+          if (fault === "control request") console.log(JSON.stringify({ type: "control_request", request_id }));
+          console.log(JSON.stringify({ type: "control_response", response: {
+            request_id: fault === "unknown id" ? "unknown" : request_id,
+            subtype: fault === "error" ? "error" : "success",
+            response: JSON.parse(usage ? process.env.CLAUDE_USAGE : process.env.CLAUDE_ACCOUNT),
+          } }));
+        }
         process.exit(0);
       }
       if (args !== "app-server") process.exit(2);
@@ -63,6 +96,24 @@ afterEach(() => {
   setSystemTime();
   rmSync(home, { recursive: true, force: true });
 });
+
+test.each([{}, { ANTHROPIC_BASE_URL: "https://api.anthropic.com" }])(
+  "Claude reads both windows with only two control requests (%j)", async (extra) => {
+    const now = Date.now();
+    setSystemTime(new Date(now));
+    const quota = await probeSubscriptionQuota("claude-code", { ...cliEnv(), ...extra });
+    expect(quota).toEqual({
+      account: "b9c8222988acad6f7764ff1c95ee2a7de66fa289dbe998a8c39b06f5d6bc8140",
+      source: "claude-code get_usage", observedAt: now,
+      five_hour: { used: 15, resetAt: resets * 1000 },
+      weekly: { used: 42.5, resetAt: (resets + 7200) * 1000 },
+    });
+    expect(readFileSync(path.join(home, "claude-requests"), "utf8").trim().split("\n").map(line => JSON.parse(line)))
+      .toEqual([
+        { type: "control_request", request_id: expect.any(String), request: { subtype: "initialize" } },
+        { type: "control_request", request_id: expect.any(String), request: { subtype: "get_usage", skip_behaviors: true } },
+      ]);
+  });
 
 test("app-server verifies subscription and maps windows by duration", async () => {
   const start = Date.now();
