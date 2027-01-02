@@ -14,7 +14,7 @@ Start with local history, recorded outcomes and logs for the earlier period. App
 | Merge queue | First queue entry passes required integration checks | Queue events and checks on the integration commit |
 | Post-merge | Merge passes its first base branch checks | Base branch runs and linked merges. Also count regressions over a fixed follow-up window |
 
-Use dated records to establish eligibility. `feature_list` has no period filter and may truncate. For large sets, set a limit before fetching individual histories or briefs. Sample across the period including successes and failures, state the selection method, cap and coverage, and label sample results. Never query the raw database.
+Use dated records to establish eligibility. `feature_list` has no period filter and may truncate. For large sets, set a limit before fetching individual histories or briefs. Sample by date across the period without looking at outcomes. Include every observed first outcome in the sample rate. Exclude extra failures selected to investigate causes from both the numerator and denominator. Label sample results and report the selection method, cap and coverage. Never query the raw database.
 
 Use `failed_review_list` and `failed_check_list` with since and until, paging by offset within the limit and recording totals. Check the latter's ranOn and commit. Use escaped_review true to investigate failures after a passing review. Missing failure details are unknown. State which remote records are unavailable.
 

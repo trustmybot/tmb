@@ -1,6 +1,6 @@
 ---
 name: tmb-self-improvement
-description: Runs a retrospective on recurring problems in any project and checks whether changes helped. Use for continuous improvement, "we hit this again", delays that keep happening, failed remote checks or reviews, slow or flaky tests, or requests to remember costly mistakes. Use tmb-review for the current branch, tmb-recovery for one blocking failure and tmb-prompt-engineering to write a skill.
+description: Runs a retrospective to learn from failures and check whether changes helped. Use for continuous improvement in any project, recurring problems, "we hit this again", delays that keep happening, failed remote checks or reviews, tests that get slower or flaky, and remembering costly mistakes. Use tmb-review for the current branch, tmb-recovery for one blocking failure and tmb-prompt-engineering to write a skill.
 metadata:
   mcp-server: tmb
 ---
