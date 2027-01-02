@@ -14,13 +14,13 @@ import { ProjectWork } from './ProjectWork.tsx';
 const WIDE_QUERY = '(min-width: 900px)';
 const OTHER_REPOS = 'Other repos';
 
-type Section = { heading: string; projects: LiveProject[] };
+type Section = { kind: LiveProject['kind']; heading: string; projects: LiveProject[] };
 
 /** The areas under the name of the project folder, then the repos; the repos alone stand under that name. */
 function sectionsOf(projects: readonly LiveProject[], home: string): Section[] {
   const areas = projects.filter(({ kind }) => kind === 'area');
   const repos = projects.filter(({ kind }) => kind === 'repo');
-  return [areas, repos].filter((each) => each.length > 0).map((each, at) => ({ heading: at === 0 ? home : OTHER_REPOS, projects: each }));
+  return [areas, repos].filter((each) => each.length > 0).map((each, at) => ({ kind: each[0]!.kind, heading: at === 0 ? home : OTHER_REPOS, projects: each }));
 }
 
 /** Keeps a pressed card where it stands in the window when the work above it closes. */
@@ -63,8 +63,8 @@ function ProjectTree({ answer, home, now }: { answer: LiveProjects; home: string
       {isWide && answer.links.length > 0 && <p className="text-xs text-fg-muted">{`A dashed line joins projects that changed together in the last ${answer.days} days, with how often.`}</p>}
       <div ref={root} className="tmb-live-projects" data-wide={isWide ? '' : undefined} style={{ '--tmb-live-lanes': lanes } as CSSProperties}>
         <div className="min-w-0 space-y-6" data-tour="live-projects">
-          {sections.map(({ heading, projects }) => (
-            <section key={heading} data-live-section="" className="min-w-0 space-y-3">
+          {sections.map(({ kind, heading, projects }) => (
+            <section key={kind} data-live-section="" className="min-w-0 space-y-3">
               <h2 data-live-heading="" className="w-fit text-xl font-normal wrap-anywhere text-fg">{heading}</h2>
               <ul className="tmb-live-cards">
                 {projects.map((project) => (

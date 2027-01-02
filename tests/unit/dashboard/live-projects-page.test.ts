@@ -234,6 +234,24 @@ describe("what Live shows now", () => {
     for (const words of ["Live Conversations", "Open Tasks", "No task is in progress or in review."]) expect(textOf(fold)).toContain(words);
   });
 
+  test.each([new Error("The record is locked"), null])("projects stay visible when the Live fold fails or is pending (%s)", (error) => {
+    const client = readsOf();
+    client.setQueryData(["live-projects"], answerOf([project("area/cart")]));
+    client.getQueryCache().find({ queryKey: ["live"] })!.setState({ data: undefined, status: error ? "error" : "pending", error });
+    const html = renderToStaticMarkup(viewOver(client));
+    expect(html).toContain('data-live-project="area/cart"');
+    expect(html).toMatch(/data-live-heading=""[^>]*>Projects<\/h2>/);
+    expect(textOf(html)).toContain(error?.message ?? "Loading…");
+  });
+
+  test.each([new Error("Projects could not be read"), null])("the Live fold stays visible when projects fail or are pending (%s)", (error) => {
+    const client = readsOf();
+    client.getQueryCache().build(client, { queryKey: ["live-projects"] }).setState({ status: error ? "error" : "pending", error });
+    const html = renderToStaticMarkup(viewOver(client));
+    expect(html).toContain('data-tour="live-more"');
+    expect(textOf(html)).toContain(error?.message ?? "Loading…");
+  });
+
   test("the freeze stands above the projects", () => {
     const html = page([project("area/cart")], { work: { frozen: { reason: "release day", at: ago(10) } } });
     expect(html.indexOf("data-frozen")).toBeGreaterThan(-1);

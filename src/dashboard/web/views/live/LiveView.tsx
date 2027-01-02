@@ -41,14 +41,8 @@ export function LiveView() {
       {live.data !== undefined && <FrozenNotice frozen={live.data.frozen} />}
       <ProjectBar needsYou={projects.data === undefined ? null : needsYouCount(projects.data.projects)} />
       <RefreshFailed reads={[live, projects]} />
-      <Loading q={keepingAnswer(live)}>
-        {(work) => (
-          <>
-            <Loading q={keepingAnswer(projects)}>{(answer) => <Projects answer={answer} home={work.project} />}</Loading>
-            <LiveFold work={work} inWorkspace={repos.length > 0} />
-          </>
-        )}
-      </Loading>
+      <Loading q={keepingAnswer(projects)}>{(answer) => <Projects answer={answer} home={live.data?.project ?? 'Projects'} />}</Loading>
+      <Loading q={keepingAnswer(live)}>{(work) => <LiveFold work={work} inWorkspace={repos.length > 0} />}</Loading>
     </div>
   );
 }
