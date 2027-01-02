@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: stage-outcomes
+expected_outcome: The report reconstructs first passes, distinguishes disabled tests from later edits and tests a fixed proposal on February alone.
+context:
+  scaffold_script: place-files.sh
