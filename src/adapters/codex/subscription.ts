@@ -34,7 +34,14 @@ export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe)
         if (!isObject(account) || account.type !== "chatgpt" || typeof account.email !== "string" || !account.email.trim() ||
             typeof account.planType !== "string" || !plans.has(account.planType)) throw new Error("Unverified subscription");
         plan = account.planType;
-        binding = createHash("sha256").update(JSON.stringify([account.email, plan])).digest("hex");
+        const identity = [account.email, plan];
+        for (const field of ["accountId", "workspaceId"]) {
+          const id = account[field];
+          if (id == null) continue;
+          if (typeof id !== "string" || !id.trim()) throw new Error("Invalid account identifier");
+          identity.push(field, id);
+        }
+        binding = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
         send({ id: ++expected, method: "account/rateLimits/read" });
       } else {
         return result;

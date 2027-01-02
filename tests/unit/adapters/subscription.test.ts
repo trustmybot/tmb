@@ -251,3 +251,14 @@ test("a cap published during Claude authentication is visible to that reader", a
   gate.resolve(auth);
   expect((await reading).weekly?.used).toBe(90);
 });
+
+for (const field of ["accountId", "workspaceId"]) {
+  test(`Codex binds the public ${field} when supplied`, async () => {
+    const read = async (id: string) => {
+      const result = await readSubscriptionQuota("codex", { ...env, ACCOUNT: JSON.stringify({ ...account, [field]: id }) });
+      if ("reason" in result) throw new Error(result.reason);
+      return result.account;
+    };
+    expect(await read("one")).not.toBe(await read("two"));
+  });
+}

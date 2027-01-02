@@ -1,8 +1,10 @@
 // How `tmb role start` ends with its host's process: a host that ends at once, and one whose own child outlives it.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { HostAdapter } from "../../../src/adapters/index.ts";
+import { probeSubscriptionQuota, recordClaudeQuota, type HostAdapter } from "../../../src/adapters/index.ts";
+import { dispatchPlan } from "../../../src/cli/commands/subscription-routing.ts";
+import { appendOpenTask } from "../../lib/task-fixtures.ts";
 import { RoleCommand } from "../../../src/cli/commands/role.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
 import type { HostCommand } from "../../../src/engine/index.ts";
@@ -126,4 +128,36 @@ test("a host that is not installed is named as such", async () => {
     out: [],
     err: ["tmb role start: Host A could not start: no-such-host-program is not installed, or not on PATH"],
   });
+});
+
+test.skipIf(!POSIX)("dispatch rechecks Claude after a slow Codex probe and rejects stale Codex evidence", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  try {
+    const env = { HOME: record.dir, PATH: record.dir };
+    script(`echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max","email":"test@example.org","orgId":"org"}'`, "claude");
+    const report = (used: number) => recordClaudeQuota(JSON.stringify({ rate_limits: {
+      seven_day: { used_percentage: used, resets_at: Math.floor(now / 1000) + 900 },
+    } }), env);
+    record.set("host_roles", { "claude-code": "planner", codex: "planner" });
+    record.set("work_balancer", { enabled: true, limits: { "claude-code": { weekly: 90 } } });
+    const task = appendOpenTask(record.store, record.dir, { kind: "agent", role: "planner", host: "codex" });
+    await report(42);
+    const ready = Promise.withResolvers<void>();
+    const plan = dispatchPlan(use => use(record.store), record.dir, { role: "worker", prompt: "task_id=" + task },
+      undefined, undefined, env, async (host, environment) => {
+        if (host === "claude-code") {
+          const reading = await probeSubscriptionQuota(host, environment);
+          ready.resolve();
+          return reading;
+        }
+        await ready.promise;
+        setSystemTime(new Date(now + 10));
+        await report(90);
+        return { account: "a".repeat(64), source: "fake", observedAt: now - 300_000, weekly: { used: 1, resetAt: now + 900_000 } };
+      });
+    await expect(plan).rejects.toThrow(/weekly 90%.*codex: stale|codex: stale.*weekly 90%/);
+  } finally {
+    setSystemTime();
+  }
 });

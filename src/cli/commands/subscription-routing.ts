@@ -1,4 +1,4 @@
-import { readSubscriptionQuota, subscriptionCommand, subscriptionPlanner } from "../../adapters/index.ts";
+import { probeSubscriptionQuota, subscriptionCommand, subscriptionPlanner } from "../../adapters/index.ts";
 import {
   continueStartPlan, HandlerError, hostsSetUp, hostStartToRun, type HostStart, type LocalSession,
   PANEL_REVIEW, PLANNER_ROLE, readSettings, REVIEWER, type RoleContinueRequest, type RoleStartRequest,
@@ -11,7 +11,7 @@ type Request = RoleStartRequest | RoleContinueRequest;
 export async function dispatchPlan(
   record: <T>(use: (store: Store) => T) => T | null,
   projectDir: string, request: Request, local: LocalSession | undefined, parent: string | undefined,
-  env: NodeJS.ProcessEnv, read = readSubscriptionQuota,
+  env: NodeJS.ProcessEnv, read = probeSubscriptionQuota,
 ): Promise<HostStart | null> {
   const { role } = request;
   const plan = (store: Store, host?: string) => "resume" in request
@@ -73,6 +73,11 @@ export async function dispatchPlan(
         return { host, lastStart, quota: { reason: error.message } };
       }
     });
+    // A recorder can publish while another host is still answering or a plan is being built.
+    for (const [index, candidate] of candidates.entries()) {
+      const { recheck } = readings[index]!.quota;
+      if (recheck && plans.has(candidate.host)) candidate.quota = recheck();
+    }
     const { host, evidence } = subscriptionRoute(candidates, policy.limits ?? {}, Date.now());
     const chosen = plans.get(host)!;
     const warning = [chosen.warning, `Subscription selected ${host}. ${evidence}`].filter(Boolean).join("\n");

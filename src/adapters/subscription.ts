@@ -77,6 +77,21 @@ export async function readSubscriptionQuota(host: string, env: NodeJS.ProcessEnv
   }
 }
 
+type Reading = SubscriptionQuota | { reason: string };
+
+export async function probeSubscriptionQuota(host: string, env: NodeJS.ProcessEnv): Promise<Reading & { recheck?: () => Reading }> {
+  const quota = await readSubscriptionQuota(host, env);
+  const source = statusLineOf(host);
+  if (!source || "reason" in quota) return quota;
+  return { ...quota, recheck: () => {
+    try {
+      return source.recheckSnapshot(env, quota.account);
+    } catch {
+      return { reason: "Cannot recheck subscription quota. Check host sign-in and refresh usage." };
+    }
+  } };
+}
+
 export async function recordStatusLine(host: string, stdin: string, env: NodeJS.ProcessEnv): Promise<void> {
   try {
     const source = statusLineOf(host);

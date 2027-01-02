@@ -487,6 +487,7 @@ export type QuotaProbe = (program: string, args: string[], env: NodeJS.ProcessEn
 
 /** A host whose usage arrives on a status line registers how to save it and check it again. */
 type StatusLineSource = {
+  recheckSnapshot(env: NodeJS.ProcessEnv, account: string): SubscriptionQuota;
   readSnapshot(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<SubscriptionQuota>;
   recordSnapshot(stdin: string, env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<void>;
 };

@@ -147,14 +147,17 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
   }
 
   async function readSnapshot(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<SubscriptionQuota> {
+    return recheckSnapshot(env, await identity(env, probe));
+  }
+
+  function recheckSnapshot(env: NodeJS.ProcessEnv, account: string): SubscriptionQuota {
     const contents = snapshotContents(snapshotFile(env, false));
     if (contents === undefined) throw new Error("Missing quota snapshot");
-    const account = await identity(env, probe);
     const quota = storedQuota(contents);
     if (quota.account !== account) throw new Error("Account mismatch");
     // Routing checks a single timestamp. All retained evidence must be fresh.
     quota.observedAt = Math.min(quota.five_hour?.observedAt ?? quota.observedAt, quota.weekly?.observedAt ?? quota.observedAt);
     return quota;
   }
-  return { readSnapshot, recordSnapshot };
+  return { readSnapshot, recordSnapshot, recheckSnapshot };
 }

@@ -48,3 +48,15 @@ test("reject stale, future and unavailable evidence", () => {
   for (const delta of [-300_001, 1]) expect(() => subscriptionRoute([sample("a", 1)], {}, now - delta)).toThrow("invalid observation");
   expect(() => subscriptionRoute([{ host: "a", lastStart: "", quota: { reason: "unknown account" } }], {}, now)).toThrow("unknown account");
 });
+
+for (const host of ["codex", "claude-code"]) {
+  test(`stale feedback from ${host} cannot win over fresh usage`, () => {
+    const other = host === "codex" ? "claude-code" : "codex";
+    const delayed = sample(host, 1);
+    const fresh = sample(other, 80);
+    delayed.quota.observedAt -= 300_001;
+    const result = subscriptionRoute([delayed, fresh], {}, now);
+    expect(result.host).toBe(other);
+    expect(result.evidence).toContain(`${host}: stale`);
+  });
+}

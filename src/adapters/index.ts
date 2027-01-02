@@ -63,7 +63,7 @@ export { isKeptGap, keptFile, LISTENER_LEASE_MS } from "./common/index.ts";
 export { applyTmbFiles, refreshTmbFiles } from "./git-files.ts";
 export { roleFilesFailures, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "./role-files.ts";
 export { HostRegistry } from "./registry.ts";
-export { readSubscriptionQuota } from "./subscription.ts";
+export { probeSubscriptionQuota, readSubscriptionQuota } from "./subscription.ts";
 
 export function recordClaudeQuota(stdin: string, env: NodeJS.ProcessEnv): Promise<void> {
   return recordStatusLine(claudeCode.id, stdin, env);

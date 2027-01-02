@@ -325,7 +325,7 @@ Why this way:
 
 When [work_balancer](CONFIG.md#work_balancer) is configured, `tmb role start` checks subscriptions before starting subagents. Sign in with the host’s subscription and remove API key or provider overrides from the launch environment. Local servers, API billing, unverified accounts and hosts without a quota source cannot take these launches. Leave the setting unset for previous routing and billing behavior.
 
-- **Codex** must be on PATH with ChatGPT sign-in. Its app server supplies account and rate limit readings.
+- **Codex** must be on PATH with ChatGPT sign-in. Its app server supplies account and rate limit readings. The fingerprint includes the email and plan plus any account ID or workspace ID supplied by `account/read`. Without an ID, two workspaces with the same email and plan are indistinguishable. Check the active workspace before resuming.
 - **Claude Code** must be on PATH with first-party subscription sign-in. To opt in, have the Claude Code status line pipe its JSON to `tmb role quota claude-code`. With an existing status line, keep its display command and send a copy to the recorder. For example, a shell wrapper can use the following lines, replacing `my-status-line` with the existing command.
 
 ```sh
@@ -334,7 +334,9 @@ printf '%s' "$input" | tmb role quota claude-code
 printf '%s' "$input" | my-status-line
 ```
 
-The recorder prints nothing on success. It saves normalized usage, a timestamp, source and an account fingerprint under `~/.tmb-quota`. It leaves host settings alone. After switching accounts or reaching a reset, refresh the status line. A reading more than five minutes old, from the future, without a required window or with an expired window cannot authorize a start.
+The recorder prints nothing on success. It saves normalized usage, observation times, source and an account fingerprint under `~/.tmb-quota`. It leaves host settings alone. After switching accounts or reaching a reset, refresh the status line. Claude keeps the highest reported usage for each live reset on the same account. A partial report leaves the other window’s timestamp unchanged. Expired windows drop out independently. A required window must still be present.
+
+Dispatch rechecks Claude’s file after all host probes finish. It rejects future readings and readings older than five minutes. Both hosts can report usage late. Receipt times cannot reveal spending the host has yet to report, so concurrent starts can still exceed a cap. Refresh usage before retrying.
 
 For each reported window, subtract the used percentage from the configured cap or 100. The highest minimum across windows wins. Ties favor the least recently started host for that role, then host ID. The command reports the choice, sources, times and exclusions on stderr. The run record identifies the actual host. Managed starts keep an opaque account fingerprint in the start options. A resume requires a matching fingerprint. If the original run lacks one, start a new run. If all routes fail, check the reported reason and refresh usage after the indicated reset. Each window resets independently.
 

@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
-import { type ApiKeyRule, type ApiKeys, type HostAdapter, type readSubscriptionQuota, withoutApiKey } from "../../adapters/index.ts";
+import { type ApiKeyRule, type ApiKeys, type HostAdapter, type probeSubscriptionQuota, withoutApiKey } from "../../adapters/index.ts";
 import { API_BILLING, beginHostStart, checkLocalModel, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStartPlan, inLocalRoleStart, isAnotherModel, keepStartProcesses, LocalServerDetails, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import { type SpawnListener, startPriceCopy } from "../../syncer/index.ts";
 import { type Output, STOP_SIGNALS } from "../program/index.ts";
@@ -17,7 +17,7 @@ import { cannotOpenLine } from "./record.ts";
 /** What a start uses of the process it runs in. */
 export type RoleStartPorts = {
   readonly env: NodeJS.ProcessEnv;
-  readonly readQuota?: typeof readSubscriptionQuota;
+  readonly readQuota?: typeof probeSubscriptionQuota;
   /** The user's API keys by host, taken out of `env`; none when absent. */
   readonly apiKeys?: ApiKeys;
   readonly stdin: { readonly isTTY?: boolean };
