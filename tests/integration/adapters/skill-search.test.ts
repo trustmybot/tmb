@@ -428,8 +428,16 @@ test.each(HOSTS)("migrates self-improvement and retains custom references on $id
   expect(roleSkillsText(project.dir, host.id, coach())).toContain(old);
   expect((await search(client, formerImprovement)).matches[0]).toMatchObject({ name: formerImprovement, path: old });
   expect((await search(client, "Learn")).matches[0]?.name).toBe(formerImprovement);
+  const roles = host.parts.roleFiles;
+  roles.setUp(project.dir, subagentRolesOf(project.store, host.id));
   for (let pass = 0; pass < 2; pass++) {
-    files.setUp(project.dir, SKILLS);
+    host.setup(project.dir, ["tmb"]);
+    const saved = readFileSync(roles.filePath(project.dir, "coach"), "utf8");
+    expect(saved).toContain(expected);
+    expect(roles.gaps(project.dir, subagentRolesOf(project.store, host.id))).toEqual([]);
+    const current = files.filePath(project.dir, improvement);
+    expect(existsSync(current)).toBe(true);
+    expect(existsSync(path.join(path.dirname(current), "references/software-process-improvement.md"))).toBe(true);
     expect(existsSync(old)).toBe(false);
     expect(readFileSync(custom, "utf8")).toBe("My notes");
     expect(coach().prompt).toStartWith(expected);
