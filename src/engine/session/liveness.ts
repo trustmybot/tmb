@@ -52,15 +52,16 @@ const isRunning = (run: RunSigns, now: number): boolean => !run.stalled && (run.
  * server of the project names none, or `connections` is not given. That rule: a run still running under it, an event of its
  * own or of one of its runs in the last QUIET_AFTER_MS, the engine's one window for a session still in use, or its host
  * showing it active in that window, which says nothing of a session that only another project's running server names, as
- * activity does not tell the project. A run counts for the current session of the conversation it was started in. A lease stands for
- * the session that carries on the one it names, and one that a clear ended is not live, as its host goes on under another id.
+ * activity does not tell the project. A run counts for the current session of the conversation it was started in. A lease of
+ * the project stands for the session that carries on the one it names, another project's only for the one it names. A session
+ * that a clear ended is not live, as its host goes on under another id.
  */
 export function sessionLiveness(store: Store, runs: readonly SessionRun[], now: Date, source?: ActivitySource, connections?: Connections | null): (session: { id: string; host: string; last_event_at: string }) => Liveness | null {
   const under = Map.groupBy(runs, (run) => (run.session_id === null ? null : store.sessions.newestOf(run.session_id)));
   const isRecent = (at: string) => now.getTime() - Date.parse(at) < QUIET_AFTER_MS;
-  const currentOf = (named: NamedByLease = []) => new Set(named.flatMap(({ host, hostSessionId }) => store.sessions.factsOf(host, hostSessionId)?.id ?? []).map((id) => store.sessions.newestOf(id)));
-  const connected = currentOf(connections?.sessions);
-  const elsewhere = currentOf(connections?.elsewhere);
+  const idsOf = (named: NamedByLease = []) => named.flatMap(({ host, hostSessionId }) => store.sessions.factsOf(host, hostSessionId)?.id ?? []);
+  const connected = new Set(idsOf(connections?.sessions).map((id) => store.sessions.newestOf(id)));
+  const elsewhere = new Set(idsOf(connections?.elsewhere));
   const cleared = new Set(store.sessions.endedByClear().map(({ id }) => id));
   const leaseTells = (host: string) => connections != null && !connections.unnamed && connections.namingHosts.includes(host);
   return (session) => {

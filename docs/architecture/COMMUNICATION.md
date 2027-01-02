@@ -46,6 +46,7 @@ flowchart LR
 - **Example.** A computer restarts with three sessions open. None of them recorded an end, and none counts as open.
 - **Edge case 1.** A session sits idle for an hour, still connected. It is open.
 - **Edge case 2.** A host gives tmb no id for a session, as some do before its first tool call. Such a session cannot claim, since nobody could say who did, and its turns route no news, since no delivery could name it.
+- **Edge case 3.** Only another project's connected tool server names a session. It is open here by what this project's record shows of it, never by its host's activity, as that does not say which project it works in.
 
 ## 3. Every session has a name
 

@@ -58,11 +58,12 @@ describe("a session another project's tool server names, beside a tool server he
     expect(liveBy(id, { source, connections: connections([]) })).toBe("recent_event");
   });
 
-  test("is judged by the session that carries on the one named", () => {
+  test("is the named one alone, current or not, and the one that carries it on is live by its own host's activity", () => {
     const earlier = openSession("s-1");
     const later = openSession("s-2");
     record.store.conversations.join({ kind: "agent", role: "planner", host: HOST, session: earlier }, later, record.store.getSession(earlier)!.conversationId!);
-    expect(liveBy(later, { source, connections: connections([], ["s-1"]) })).toBeNull();
+    const judged = (id: string) => liveBy(id, { source, connections: connections([], ["s-1"]) });
+    expect({ earlier: judged(earlier), later: judged(later) }).toEqual({ earlier: null, later: "recent_event" });
   });
 
   test("is live by a recent event in this record", () => {
