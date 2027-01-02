@@ -92,6 +92,24 @@ describe("the file is the value in force", () => {
     expect(readSettings(store)).toMatchObject({ host_roles: { codex: "planner" }, quota_balancer: { enabled: false, limits: { codex: { weekly: 80 } } } });
   });
 
+  for (const key of ['"work\\U0000005Fbalancer"', '"work\\u005Fbalancer"']) {
+    for (const enabled of [`${key}.enabled = false`, `[${key}]\nenabled = false`]) {
+      test(`cleanup migrates ${enabled} once and keeps limits and unrelated settings`, () => {
+        const text = `# keep\n${enabled}\n[${key}.limits.codex]\nfive_hour = 0\nweekly = 85.5\n[host_roles]\ncodex = "planner"\n`;
+        writeFileSync(configFilePath(tmbDir), text);
+        const before = readSettings(store);
+        expect(before.quota_balancer).toEqual({ enabled: false, limits: { codex: { five_hour: 0, weekly: 85.5 } } });
+        expect(removeRetiredSettings(store)).toEqual(["work_balancer"]);
+        const cleaned = configText();
+        expect(Bun.TOML.parse(cleaned)).toEqual({ quota_balancer: before.quota_balancer, host_roles: { codex: "planner" } });
+        expect(cleaned).toContain("# keep\n");
+        expect(readSettings(store)).toEqual(before);
+        expect(removeRetiredSettings(store)).toEqual([]);
+        expect(configText()).toBe(cleaned);
+      });
+    }
+  }
+
   test("conflicting balancer names block reads and cleanup", () => {
     const text = "quota_balancer.enabled = false\nwork_balancer.enabled = true\n";
     writeFileSync(configFilePath(tmbDir), text);

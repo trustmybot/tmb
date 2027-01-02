@@ -61,13 +61,10 @@ export function tomlInlineTableBlock(path: readonly string[], table: TomlTable):
 export const BYTE_ORDER_MARK = "\uFEFF";
 const BARE_KEY_CHAR = /[A-Za-z0-9_-]/;
 
-/** A quoted key's text: a basic string's escapes read as JSON's, which they are but for a few. */
+/** Use the file reader's escape rules, keeping malformed keys available for recovery. */
 function basicStringText(quoted: string): string {
-  try {
-    return JSON.parse(quoted) as string;
-  } catch {
-    return quoted.slice(1, -1);
-  }
+  const value = parsedValue(quoted);
+  return typeof value === "string" ? value : quoted.slice(1, -1);
 }
 
 function parsedValue(value: string): unknown {

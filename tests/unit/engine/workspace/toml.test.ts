@@ -6,6 +6,17 @@ setDefaultTimeout(30_000);
 
 const PATH = ["a", "b", "key"];
 
+test.each(["\\U0000005F", "\\u005F"])("quoted keys decode %s only in basic strings", (escape) => {
+  const key = `work${escape}balancer`;
+  const literal = `'${key}'.enabled = true\n`;
+  const text = `${literal}"${key}".enabled = false\n["${key}".limits.codex]\nweekly = 80\n`;
+  const line = tomlKeyLines(text);
+  expect(line([key, "enabled"])).toBe(1);
+  expect(line(["work_balancer", "enabled"])).toBe(2);
+  expect(line(["work_balancer", "limits", "codex"])).toBe(3);
+  expect(withoutTomlKey(text, ["work_balancer"])).toBe(literal);
+});
+
 describe("withTomlKey", () => {
   test.each([
     ["a value in place, its comment kept", `[a.b]\nkey = "#old"  # why\nz = 1\n`, `[a.b]\nkey = "new"  # why\nz = 1\n`],
