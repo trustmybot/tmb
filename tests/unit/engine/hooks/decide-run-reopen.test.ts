@@ -321,7 +321,7 @@ describe("a worker resumed on its task, which its close ends before its next sto
   test("takes nothing when it ended as not started", () => {
     startAt("10:00:00");
     decide(event({ type: "agent-start-failed", role: "worker", action: `task_id=${task}`, hostAgentId: AGENT, hostSessionId: SESSION }));
-    withStore((store) => store.runs.nameRunAgent(PLANNER, store.listTaskRuns(task)[0]!, AGENT));
+    withStore((store) => store.bindRunAgent(PLANNER, store.listTaskRuns(task)[0]!.id, AGENT));
     requests.push(["10:04:00", 10]);
     stopAt("10:05:00");
     expect(onlyRunOn(task)).toMatchObject({ stopCause: "not_started", cost: null });

@@ -725,6 +725,20 @@ describe("a worker Claude Code resumes on another task, all its turns in one tra
     expect(runsOn(first)).toMatchObject([{ outcome: "finished", endedAt: at("10:05:00"), model: "claude-opus-5-5", cost: [{ inputTokens: 10 }], ...reads(1) }]);
     expect(runsOn(second)).toMatchObject([{ outcome: "finished", cost: [{ inputTokens: 3200 }], ...reads(2) }]);
   });
+
+  test("in the same turn, after one more call on the first, has the same two runs", () => {
+    startOnFirst();
+    answered("10:04:00", "m1", 10);
+    close("10:05:00", first);
+    nameTask("10:05:10", first);
+    answered("10:05:30", "m2", 200);
+    nameTask("10:06:00", second);
+    answered("10:07:00", "m3", 3000);
+    close("10:08:00", second);
+    stop("10:09:00");
+    expect(runsOn(first)).toMatchObject([{ outcome: "finished", cost: [{ inputTokens: 10 }], ...reads(1) }]);
+    expect(runsOn(second)).toMatchObject([{ outcome: "finished", resumedFrom: runsOn(first)[0]!.id, cost: [{ inputTokens: 3200 }], ...reads(2) }]);
+  });
 });
 
 describe("the session start's attribution lines on Claude Code", () => {

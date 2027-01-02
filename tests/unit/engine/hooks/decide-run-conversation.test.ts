@@ -180,6 +180,17 @@ describe("a named start on work that has an open run", () => {
     withStore((store) => store.updateFeature(PLANNER, featureId, { state: "abandoned" }));
   };
 
+  test("is offered on another host once the planner that opened it is gone, though its worker named its task", () => {
+    seedTaskAlone();
+    spawn("worker");
+    decide(event({ type: "worker-in-folder", role: "worker", action: project, task: taskId, hostAgentId: AGENT, hostSessionId: EARLIER }));
+    expect(withStore((store) => store.boundAgentId(onlyRun("worker").id))).toBe(AGENT);
+    const offered = () => startableSpawns(project, 5, namer, "host-b", "host-b-session").map(({ id }) => id);
+    expect(offered()).not.toContain(taskId);
+    withStore((store) => store.endSession(HOST, EARLIER, null));
+    expect(offered()).toContain(taskId);
+  });
+
   test("is allowed in the later session of the conversation that opened it, and refused in another one", () => {
     seedTaskAlone();
     expect(named(EARLIER).decision).toBe("allow");

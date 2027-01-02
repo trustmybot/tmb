@@ -9,7 +9,7 @@ import { isObject, type JsonObject, leftoversTexts, RUN_TOOL_NAMES, TASK_CLOSE_T
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
 import { agyLeftovers } from "./leftovers.ts";
-import { runRequestsOf, subagentRequestsOf } from "./conversations.ts";
+import { type RequestFilter, runRequestsOf, subagentRequestsOf } from "./conversations.ts";
 import { effortOfUsage, readTranscript, sessionReadingOf, startedConversationId, toolsOfTranscript, type TranscriptReading } from "./transcript.ts";
 import { CALL_TOOLS_NOTE, connectingNote, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MODEL_FAMILY, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
@@ -102,20 +102,18 @@ function writtenAt(line: string): string | null {
   }
 }
 
-/** The part of the transcript at `file`, read as `whole`, that was written from `since` to `until`, both included; a line that names no time goes with the one before it. */
-function partOf(file: string | undefined, whole: TranscriptReading, since = "", until = "9999"): TranscriptReading {
+/** The effort and the tool calls of the part of the transcript at `file`, read as `whole`, whose times `isIn` picks; a line that names no time goes with the one before it, or with the start of the file, which an empty `since` reads from. */
+function partOf(file: string | undefined, whole: TranscriptReading, since: string, isIn: (at: string) => boolean): Pick<TranscriptReading, "effort" | "tools"> {
   // A file that could not be read has no part either.
   if (file === undefined || whole.tools === null) return whole;
-  const isIn = (at: string) => at >= since && at <= until;
-  const requests = whole.requests.filter(({ last }) => last !== null && isIn(last));
-  const usage = usageOf(requests);
+  const usage = usageOf(whole.requests.filter(({ last }) => last !== null && isIn(last)));
   let kept = since === "";
   const lines = readFileSync(file, "utf8").split("\n").filter((line) => {
     const at = writtenAt(line);
     if (at !== null) kept = isIn(at);
     return kept;
   });
-  return { ...whole, requests, usage, effort: usage === null ? null : effortOfUsage(usage), tools: toolsOfTranscript(lines.join("\n")) };
+  return { effort: usage === null ? null : effortOfUsage(usage), tools: toolsOfTranscript(lines.join("\n")) };
 }
 
 /** The answer that puts `text` in the conversation, where it stays, as one system message; the one that changes nothing when it is empty. */
@@ -331,15 +329,17 @@ export class AntigravityHookTranslator {
     if (subagent === null || input.fullyIdle === false) return NOTHING;
     const file = stringField(input, "transcriptPath");
     const transcript = readTranscript(file);
-    const readingOf = (read: TranscriptReading) => {
-      const { effort, tools } = read;
-      const { cost, ...requests } = subagentRequestsOf(file, read, subagent.id, hostSessionIdOf(input)!);
+    const readingOf = ({ effort, tools }: Pick<TranscriptReading, "effort" | "tools">, isIn?: RequestFilter) => {
+      const { cost, ...requests } = subagentRequestsOf(file, transcript, subagent.id, hostSessionIdOf(input)!, isIn);
       return { cost, ...requests, ...(cost === null ? {} : { usageSource: "transcript" as const }), ...(effort === null ? {} : { effort }), ...(tools ?? {}) };
     };
     decide({
       ...this.eventOf(input, "after-agent-stop", subagent.role, subagent.role, subagent.id),
       ...readingOf(transcript),
-      readPart: (since, until) => readingOf(partOf(file, transcript, since, until)),
+      readPart: (since = "", until = "9999") => {
+        const isIn = (at: string) => at >= since && at <= until;
+        return readingOf(partOf(file, transcript, since, isIn), ({ last }) => last !== null && isIn(last));
+      },
     });
     return NOTHING;
   }
