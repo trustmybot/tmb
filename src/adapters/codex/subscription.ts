@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { version } from "../../engine/index.ts";
 import { isObject } from "../common/index.ts";
 import { type QuotaProbe, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
-import { API_KEY, HOST_ID } from "./host.ts";
-import { appFolders, codexProgram } from "./program.ts";
+import { API_KEY, HOST_COMMAND, HOST_ID } from "./host.ts";
 
 export { HOST_ID };
 
@@ -14,7 +13,7 @@ export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe)
     "OPENAI_API_BASE", "OPENAI_API_TYPE", "OPENAI_AUTH_TOKEN", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT",
     "CODEX_MODEL_PROVIDER", "CODEX_PROVIDER", "CODEX_BASE_URL", "CODEX_OSS_PROVIDER", "CODEX_ACCESS_TOKEN", "OPENAI_API_BASE_URL", "OPENAI_API_KEY_FILE", "CODEX_API_BASE_URL", "OPENAI_CUSTOM_HEADERS"];
   if (overrides.some((name) => env[name])) throw new Error("Provider override");
-  const program = codexProgram(env.PATH ?? "", appFolders(env));
+  const program = Bun.which(HOST_COMMAND, { PATH: env.PATH ?? "" });
   if (!program) throw new Error("Codex unavailable");
 
   let binding: string | undefined;

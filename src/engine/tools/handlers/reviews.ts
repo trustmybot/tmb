@@ -27,7 +27,7 @@ import { commitsBefore, LOWEST_REVIEW, type ReviewSuite, reviewTestsAt, stricter
 import { reviewTookOf } from "./review-took.ts";
 import { briefQuestion } from "./questions.ts";
 import { openEditsEntry } from "./remote-edits.ts";
-import { hostStartOf, startOnOf } from "./start-on.ts";
+import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
 import {
@@ -254,17 +254,6 @@ export class FeatureReviewService {
     };
     if (actor.kind !== "agent" || actor.role !== "reviewer") {
       const starts = actor.kind === "agent" && open ? panelStartsOf(store, actor, context, state) : undefined;
-      if (starts && readSettings(store).work_balancer) {
-        for (const candidates of [starts.starts, starts.replacements]) {
-          for (const [index, entry] of candidates.entries()) {
-            if ("startOn" in entry) continue;
-            const { host, startLine, spawnName: _name, ...rest } = entry;
-            const folder = reviewWorktreePath(context.projectDir, found, host);
-            const startOn = startOnOf(host, "reviewer", startLine, folder, ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand);
-            candidates[index] = { ...rest, startOn };
-          }
-        }
-      }
       const status = panelStatusOf(store, this.baseRule, dir, state, starts, reading);
       const ruling = rulingOpen(state);
       const review = ruling ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
