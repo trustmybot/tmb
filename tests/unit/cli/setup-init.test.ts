@@ -204,7 +204,7 @@ describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init();
-    expect(settings()).toEqual({ account: null, wake_from: [], pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, tmb_files: "private", role_hosts: {}, issue_remote: null, attribution: true, host_roles: { a: "planner" }, base_branch: null, checks: null, shared_folders: null, graph_resolution: "type-based", repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
+    expect(settings()).toEqual({ account: null, wake_from: [], pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, tmb_files: "private", role_hosts: {}, issue_remote: null, attribution: true, host_roles: { a: "planner" }, base_branch: null, checks: null, shared_folders: null, graph_resolution: "type-based", repos: null, sync: null, role_models: null, work_balancer: null, labels: null, types: null, fields: null, required: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-4)).toEqual([
       "tmb is set up for Host A. Next:",
@@ -239,7 +239,8 @@ describe("tmb init", () => {
     const recorded = auditCount();
     output.length = 0;
     await init();
-    expect(settings()).toEqual({ account: null, wake_from: [], pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, tmb_files: "private", role_hosts: {}, issue_remote: null, attribution: true, host_roles: { a: "reviewer" }, base_branch: "trunk", checks: ["make check"], shared_folders: null, graph_resolution: "type-based", repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
+    expect(settings()).toEqual({ account: null, wake_from: [], pr_merger: "human", pr_tests: null, dashboard: WRITTEN_DEFAULTS.dashboard, tmb_files: "private", role_hosts: {}, issue_remote: null, attribution: true, host_roles: { a: "reviewer" }, base_branch: "trunk", checks: ["make check"], shared_folders: null, graph_resolution: "type-based", repos: null, sync: null, role_models: null, work_balancer: null, labels: null, types: null, fields: null, required: null });
+    expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).not.toContain("work_balancer");
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output).toContain("Host A is already set up here; nothing to add. Pass --host to set one up again.");
@@ -247,10 +248,13 @@ describe("tmb init", () => {
     expect(output.at(-1)).toBe("To change the settings, ask the planner, or edit `.tmb/config.toml`.");
   });
 
-  test("in a new project, writes a line for every setting", async () => {
+  test("in a new project, writes a line for every setting except the unset work_balancer", async () => {
     await init();
     const text = readFileSync(path.join(project, ".tmb", "config.toml"), "utf8");
-    for (const name of Object.keys(settings())) expect(text).toMatch(new RegExp(`^(?:# )?\\[?${name}(?:[.\\]]| = )`, "m"));
+    const { work_balancer, ...otherSettings } = settings();
+    expect(work_balancer).toBeNull();
+    expect(text).not.toContain("work_balancer");
+    for (const name of Object.keys(otherSettings)) expect(text).toMatch(new RegExp(`^(?:# )?\\[?${name}(?:[.\\]]| = )`, "m"));
     expect(text).toContain('\npr_merger = "human" # human | planner\n# base_branch = "" # not set: a branch name\n');
   });
 
