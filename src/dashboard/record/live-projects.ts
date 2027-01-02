@@ -90,13 +90,16 @@ export type LiveProjectsAsk = { search?: string; repo?: string; source?: Activit
 
 const keyOf = ({ kind, name }: Place): string => `${kind}/${name}`;
 const labelsOf = (row: Row): string[] => parseJson(row.labels, []) as string[];
+/** Use full uppercase mappings, then recompose any combining marks introduced by case conversion. */
+export const foldSearch = (text: string): string => text.normalize("NFC").toUpperCase().normalize("NFC");
+
 function searchFor(search: string): MatchesSearch | undefined {
   const terms = search.match(/\S+/g);
   if (terms === null) return undefined;
-  const words = terms.map((word) => new RegExp(RegExp.escape(word.normalize("NFC")), "iu"));
+  const words = terms.map(foldSearch);
   return (...texts) => {
-    const text = texts.join("\n").normalize("NFC");
-    return words.every((word) => word.test(text));
+    const text = foldSearch(texts.join("\n"));
+    return words.every((word) => text.includes(word));
   };
 }
 
