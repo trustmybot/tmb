@@ -45,7 +45,7 @@ function place(mode = 0o755, arch = "arm64"): void {
   chmodSync(executable, mode);
 }
 
-const env = (over: object = {}) => ({ platform: "darwin", installed: "/bin/tmb-dev", program: { name: "tmb-dev", channel: "dev" }, stateDir, path: path.dirname(executable), now: () => new Date(), codeGraph: { env: { HOME: home } }, ...over }) as unknown as DoctorEnv;
+const env = (over: object = {}) => ({ platform: "darwin", installed: "/bin/tmb-dev", program: { name: "tmb-dev", channel: "dev" }, stateDir, path: path.dirname(executable), now: () => new Date(), adapters: [], codeGraph: { env: { HOME: home } }, ...over }) as unknown as DoctorEnv;
 const answering = (answer: (command: string) => unknown = (command) => (command === "runtime" ? runtimeAnswer() : capabilitiesAnswer())): RuntimePorts => ({
   arch: "arm64",
   probe: (_file, args) => (probes++, Buffer.from(JSON.stringify(answer(args[0]!)))),
@@ -388,10 +388,24 @@ describe("doctor on hooks that a host skips", () => {
     const off = { why: "turned_off", events: ["UserPromptSubmit"], fix: "turn it on." };
     expect(await groupPostsCheck(there([off]))).toEqual([{
       check: "BoToB group posts", scope: "project", status: "warn",
-      summary: "Loud says that tmb's hook for the posts of BoToB groups is turned off, so a chat there gets no unread posts of its groups: UserPromptSubmit",
+      summary: "Loud says that tmb's hook for the posts of BoToB groups is turned off, so a chat there gets no unread posts of its BoToB groups: UserPromptSubmit",
       fix: { say: "turn it on." },
     }]);
     expect(await groupPostsCheck(there([untrusted, off]))).toHaveLength(2);
+  });
+
+  test("names waiting messages too for a host whose hook gives them", async () => {
+    const posts = { hook: "botob-posts", maxBytes: 9_000, givesMessages: true };
+    const off = { why: "turned_off", events: ["UserPromptSubmit"], fix: "turn it on." };
+    const told = await groupPostsCheck(env({ cwd: record.dir, adapters: [{ ...host(untrusted, off), botobGroupPosts: posts }], connections: () => ({ sessions: [], unnamed: false }) }));
+    expect(told.map(({ summary }) => summary)).toEqual([
+      "Loud says that these hooks of tmb's are not trusted, so it does not run them: UserPromptSubmit, Stop. A chat there gets the unread posts of its BoToB groups and the text of its waiting BoToB messages only from a trusted hook",
+      "Loud says that tmb's hook for the posts of BoToB groups is turned off, so a chat there gets no unread posts of its BoToB groups and no text of its waiting BoToB messages: UserPromptSubmit",
+    ]);
+  });
+
+  test("claims waiting messages on Codex and not on Claude Code", () => {
+    expect(HOST_ADAPTERS.filter(({ botobGroupPosts }) => botobGroupPosts?.givesMessages).map(({ id }) => id)).toEqual(["codex"]);
   });
 
   test("asks no host when BoToB's folder cannot be read", async () => {
@@ -445,7 +459,7 @@ describe("doctor on hooks that a host skips", () => {
       const adapter = { id: host, name: real.name, botobGroupPosts: real.botobGroupPosts, toolCallSessionId: () => null };
       const found = await look(["a"], { adapters: [adapter], connections: () => ({ sessions: [{ host, id: "a" }], unnamed: false }) });
       expect(found).toHaveLength(1);
-      expect(found[0]!.summary).toContain("so it gets no unread posts of BoToB groups");
+      expect(found[0]!.summary).toContain(`so it gets no unread posts of BoToB groups${host === "codex" ? ", and on Codex no text of waiting BoToB messages" : ""}, also after`);
       expect(found[0]!.summary).toEndWith(`: ${id}`);
       expect(found[0]!.fix).toEqual(fix());
     });
@@ -475,7 +489,7 @@ describe("doctor on hooks that a host skips", () => {
   });
 
   describe("on a shared program that is too old for posts", () => {
-    const look = (capabilities: readonly string[]) => botobCheck(env(), answering((command) => (command === "runtime" ? runtimeAnswer() : capabilitiesAnswer(capabilities))));
+    const look = (capabilities: readonly string[], over: object = {}) => botobCheck(env(over), answering((command) => (command === "runtime" ? runtimeAnswer() : capabilitiesAnswer(capabilities))));
 
     test("says that no chat gets posts until tmb has updated it, and asks the program no more often than without groups", () => {
       expect(look(BTB_CAPABILITIES_V2)).toEqual([{
@@ -489,6 +503,11 @@ describe("doctor on hooks that a host skips", () => {
       probes = 0;
       expect(look(BTB_CAPABILITIES_V2)).toEqual([]);
       expect(probes).toBe(withGroups);
+    });
+
+    test("names the hosts whose chats get no waiting messages either", () => {
+      const adapters = [{ name: "Loud", botobGroupPosts: { hook: "botob-posts", maxBytes: 9_000, givesMessages: true } }, { name: "Quiet", botobGroupPosts: { hook: "botob-posts", maxBytes: 9_000 } }];
+      expect(look(BTB_CAPABILITIES_V2, { adapters })[0]!.summary).toBe(`BoToB ${BTB_VERSION} lacks \`group_unread\`, so no chat gets the unread posts of its BoToB groups, and no Loud chat the text of its waiting BoToB messages, until tmb has updated BoToB`);
     });
 
     test("says only that it cannot be used when it cannot", () => {
@@ -511,6 +530,11 @@ describe("doctor on hooks that a host skips", () => {
 
     test.each([["the shared one, which is a gap anyway", [GAP]], ["the project's own, which is none", []]])("says once of %s that no posts arrive, and what adds the hook", (_, gaps) => {
       expect(look(gaps)).toEqual([TOLD as never]);
+    });
+
+    test("names waiting messages too for a host whose hook gives them", () => {
+      const adapters = [{ id: "loud", name: "Loud", wiringGaps: () => [GAP], groupPostsGap: () => GAP, botobGroupPosts: { hook: "botob-posts", maxBytes: 9_000, givesMessages: true } }];
+      expect(look([], { adapters })[0]!.details).toEqual([`${GAP}, so no Loud chat of this project gets the unread posts of its BoToB groups and the text of its waiting BoToB messages`]);
     });
 
     test("keeps the other gaps, and without groups says nothing of posts", () => {

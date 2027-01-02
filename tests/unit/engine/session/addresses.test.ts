@@ -1,6 +1,6 @@
 // The one word each conversation with a planner is written by: where it comes from, who may change it, and who has none
 // (docs/architecture/COMMUNICATION.md, section 3).
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -39,6 +39,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setSystemTime();
   store.close();
   rmSync(project, { recursive: true, force: true });
 });
@@ -81,4 +82,16 @@ test("the user renames one; a taken address is refused naming who has it, and on
   store.sessions.setHostName(PLANNER, next, "Alpha");
   list(next);
   expect(store.getSession(next)!.name).toBe("alpha-2");
+});
+
+test("a chat that works in another project is not listed as open by its host's activity", () => {
+  const later = new Date(Date.now() + 2 * 60 * 60_000);
+  setSystemTime(later);
+  const addresses = (elsewhere: string[]) =>
+    listSessions(store, null, {
+      activity: { projectDir: project, probe: (_host, { hostSessionId }) => (hostSessionId === "b" ? later : null) },
+      connections: () => ({ sessions: [{ host: "host-a", hostSessionId: "a" }], unnamed: true, namingHosts: ["host-a"], elsewhere: elsewhere.map((hostSessionId) => ({ host: "host-a", hostSessionId })) }),
+    }).map(({ address }) => address);
+  expect(addresses([])).toEqual(["alpha", "beta"]);
+  expect(addresses(["b"])).toEqual(["alpha"]);
 });

@@ -22,6 +22,8 @@ import {
   type LabelListInForce,
   changedSync,
   readSettings,
+  BALANCER_CONFLICT,
+  LEGACY_BALANCER_KEY,
   renamedHint,
   type DashboardSettings,
   type HostRoleModels,
@@ -122,6 +124,11 @@ export const settingsSetSchema: InputSchema = {
       description:
         "tmb's recommended value while unset, else only on the user's word: what comes in from the remote. enabled: false turns all of sync off and keeps the rest. preset: all-activity (default: everything), participating (what involves account, which it needs), ignore (the least: pull requests account or tmb opened, issues a tool names), custom; choosing one drops each kind's enabled and filter, and giving one of those makes it custom, the other values kept. mentions_from: anyone (default) or members, whose mentions bring an item in. Then a table per kind: issues, pull_requests, labels, milestones, releases (off by default). Keys: enabled, direction (pull; issues also bidirectional); issues also push (a list, empty by default, refused unless direction is bidirectional: fields writes the user's change to a remote issue's labels, type, assignees or priority to the remote; issues, notes and decisions post each one written in tmb from then on, agents' words included, and an issue not queued, such as an older one, only when the user edits it, with its whole text, under the account gh is signed in as; taking a kind out drops what waits of it; a public repo shows all of it to anyone at once, and an @name in it notifies that person); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned, authored, commented, mentioned, team-mentioned; pull_requests also review-requested), which needs account, but for authored alone on pull_requests. A kind given replaces its own table; the others stay.",
       additionalProperties: { type: ["object", "string", "boolean"], additionalProperties: {} },
+    },
+    quota_balancer: {
+      type: "object",
+      description: "Only on the user's word. Replaces the Quota Balancer settings. Supply enabled (boolean) and optional limits keyed by subscription host ID, each with optional five_hour and weekly percentages used from 0 to 100.",
+      additionalProperties: { type: ["boolean", "object"], additionalProperties: { type: "object", additionalProperties: { type: "number", minimum: 0, maximum: 100 } } },
     },
     role_hosts: {
       type: "object",
@@ -261,8 +268,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "attribution" | "sync" | "role_hosts" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "account", "attribution", "sync", "repos", "role_hosts", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "attribution" | "sync" | "role_hosts" | "quota_balancer" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "account", "attribution", "sync", "repos", "role_hosts", "quota_balancer", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
 
 /** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
 export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { lists_left_out?: string; changed: SetName[] };
@@ -420,6 +427,11 @@ export class SettingsService {
     if (keyed !== null) throw new HandlerError("invalid_input", keyed.message);
     if (typeof input === "object" && input !== null && !Array.isArray(input)) {
       const keys = Object.keys(input);
+      if (keys.includes(LEGACY_BALANCER_KEY)) {
+        if (keys.includes("quota_balancer")) throw new HandlerError("invalid_input", BALANCER_CONFLICT);
+        const { [LEGACY_BALANCER_KEY]: quota_balancer, ...rest } = input as Record<string, unknown>;
+        input = { ...rest, quota_balancer };
+      }
       const hint = renamedHint(keys);
       if (hint !== "") throw new HandlerError("invalid_input", `settings_set does not take ${keys.filter((key) => renamedHint([key]) !== "").join(" or ")}${hint}`);
     }

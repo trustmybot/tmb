@@ -13,8 +13,8 @@ import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, sessionStartInputOf } from "./hook.ts";
 import { CODEX_POSTS_HOOK, CodexHooksFile, type HookName, type HooksJson } from "./hooks-json.ts";
-import { tmbHookStates, untrustedEvents } from "./hooks-trust.ts";
-import { API_KEY, API_RUN, OPENROUTER_API_KEY, OPENROUTER_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, CODEX_POSTS_MAX_BYTES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks, USER_FOLDER, codexModelFamily } from "./host.ts";
+import { HOOKS_LIST_TIMEOUT_MS, START_HOOKS_LIST_TIMEOUT_MS, tmbHookStates, untrustedEvents } from "./hooks-trust.ts";
+import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, CODEX_POSTS_MAX_BYTES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks, USER_FOLDER, codexModelFamily, OPENROUTER_API_KEY, OPENROUTER_RUN } from "./host.ts";
 import { codexModelCatalog, codexModelProvider } from "./model-catalog.ts";
 import { appFolders, codexProgram, typedCommand } from "./program.ts";
 import { projectHooksAct } from "./project-hooks.ts";
@@ -186,16 +186,18 @@ export class CodexAdapter implements HostAdapter {
     }
   }
 
-  async skippedHooks(projectDir: string): Promise<SkippedHooks[]> {
+  async skippedHooks(projectDir: string, atStart = false): Promise<SkippedHooks[]> {
     if (!this.isWired(projectDir)) return [];
     const program = this.program();
     const unwired = this.unwiredHooks(projectDir);
-    const states = ((program === null ? null : await tmbHookStates(program, projectDir)) ?? []).filter(({ name }) => !unwired.includes(name));
+    const timeoutMs = atStart ? START_HOOKS_LIST_TIMEOUT_MS : HOOKS_LIST_TIMEOUT_MS;
+    const states = ((program === null ? null : await tmbHookStates(program, projectDir, timeoutMs)) ?? []).filter(({ name }) => !unwired.includes(name));
     const untrusted = untrustedEvents(states);
+    const groupPosts = states.some(({ name, trusted }) => name === CODEX_POSTS_HOOK && !trusted);
     const turnedOff = states.filter(({ name, trusted, runs }) => name === CODEX_POSTS_HOOK && trusted && !runs).map(({ event }) => event);
     return [
-      ...(untrusted.length === 0 ? [] : [{ why: "untrusted", events: untrusted, fix: trustHooks(this.typedCommand()) } as const]),
-      ...(turnedOff.length === 0 ? [] : [{ why: "turned_off", events: turnedOff, fix: turnOnHooks(this.typedCommand()) } as const]),
+      ...(untrusted.length === 0 ? [] : [{ why: "untrusted", events: untrusted, groupPosts, fix: trustHooks(this.typedCommand()) } as const]),
+      ...(turnedOff.length === 0 ? [] : [{ why: "turned_off", events: turnedOff, groupPosts: true, fix: turnOnHooks(this.typedCommand()) } as const]),
     ];
   }
 
@@ -459,7 +461,7 @@ export class CodexAdapter implements HostAdapter {
   }
 
   readonly provesBotobSession = isCurrentUserRollout;
-  readonly botobGroupPosts: BotobGroupPosts = { hook: CODEX_POSTS_HOOK, maxBytes: CODEX_POSTS_MAX_BYTES };
+  readonly botobGroupPosts: BotobGroupPosts = { hook: CODEX_POSTS_HOOK, maxBytes: CODEX_POSTS_MAX_BYTES, givesMessages: true };
 
   userFolder(env: Readonly<Record<string, string | undefined>>, home: string): string | null {
     const folder = env[USER_FOLDER.variable] ?? path.join(home, USER_FOLDER.name);

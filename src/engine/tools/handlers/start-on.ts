@@ -3,7 +3,7 @@
 // (ADAPTERS.md, "A worker or reviewer on another host"). role-start.ts says what that command runs.
 import { runningName } from "../../platform/index.ts";
 import { type LocalSession, roleCommandOf, shellWord, startsByCommand } from "../../team/index.ts";
-import type { Actor, Store } from "../../record/index.ts";
+import { type Actor, type Store, REVIEWER, WORKER } from "../../record/index.ts";
 import { familiesBetween, hostsSetUp, readSettings, roleHostRefusal, type RoleModel, type RoleModelPair, modelRulesOf } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 
@@ -85,7 +85,16 @@ export function hostStartOf(
 ): HostStart | null {
   if (actor.kind !== "agent") return null;
   const settings = readSettings(store);
-  const named = settings.role_hosts?.[role];
+  const policy = settings.quota_balancer;
+  const managed = role === WORKER || role === REVIEWER;
+  const named = managed && policy?.enabled === false ? actor.host : settings.role_hosts?.[role];
+  if (policy && actor.role !== role && (policy.enabled || policy.limits)) {
+    // A brief cannot promise a quota reading will still hold at launch.
+    const host = managed && policy.enabled ? undefined : named ?? actor.host;
+    return (line, folder, review) => startOnOf(host ?? "auto", role, line, folder,
+      [...(review === undefined ? [] : ["--review", review]), ...(host ? ["--host", host] : [])],
+      tmbCommand, host ? settings.role_models?.[host]?.[role] : undefined);
+  }
   if (localSession !== undefined) {
     if (actor.role === role) return null;
     const host = named !== undefined && settings.role_models?.[named]?.[role]?.range !== undefined ? named : actor.host;

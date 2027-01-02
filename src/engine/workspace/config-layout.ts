@@ -40,6 +40,7 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
   attribution: ON_OR_OFF,
   tmb_files: oneOf(TMB_FILES_VALUES),
   host_roles: `each host: ${oneOf(HOST_ROLES)}`,
+  quota_balancer: "Quota Balancer",
   role_hosts: "each role: the id of the host that runs it",
   role_models: "each role: model, effort, range, server or billing",
   // Read when a line is written, not as this module loads: the list is undefined when code-graph did not
@@ -126,7 +127,7 @@ function notSetLines(comment: string | null, line: string): string[] {
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
   { heading: "Remote", names: ["account", "wake_from", "attribution", "sync"] },
-  { heading: "Hosts", names: ["tmb_files", "host_roles", "role_hosts", "role_models"] },
+  { heading: "Hosts", names: ["tmb_files", "host_roles", "role_hosts", "quota_balancer", "role_models"] },
 ];
 
 /** The settings a group writes as tables after its scalar keys, so no key after them lands inside one. */
@@ -194,6 +195,8 @@ const WHEN_UNSET: { readonly [N in SettingName]: { readonly written: () => Setti
   sync: { notSet: () => syncLines(null, true) },
   tmb_files: { written: () => DEFAULT_TMB_FILES },
   host_roles: notSetAs("host_roles", {}),
+  // An unset balancer must not trigger config completion in existing projects.
+  quota_balancer: { notSet: () => [] },
   role_hosts: { written: () => ({}) },
   role_models: notSetAs("role_models", {}),
   dashboard: { written: () => Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, THEME_SETTINGS[name].fallback])) },

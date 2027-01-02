@@ -26,7 +26,7 @@ export type ApiStart = { readonly maxUsd: number; readonly provider?: typeof OPE
 /** The host that runs the role, its own run of one prompt (or interactive session when `interactive` is true), the folder it runs in, `local` when a local server serves its model, `api` when the user's own API key pays for it, and `asked` when the start named a hosted model or effort, or has a pair of its own that no agent file holds. */
 export type HostStartPlan = HostCommand & { host: string; folder: string; local?: LocalStart; asked?: AskedPair; api?: ApiStart; interactive?: true };
 /** A plan with what its run keeps: `line`, what the session claims its run with, `options`, what a start that continues it needs, and `resumes`, the question this one goes on from. */
-export type HostStart = HostStartPlan & { line: string; options: StartOptions; resumes?: string };
+export type HostStart = HostStartPlan & { line: string; options: StartOptions & { readonly subscriptionAccount?: string }; resumes?: string };
 
 const refused = (why: string): HandlerError => new HandlerError("refused", why);
 

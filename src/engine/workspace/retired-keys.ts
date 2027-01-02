@@ -3,10 +3,10 @@
 // `tmb init` and every write of the file take it out (CONFIG.md, "Retired keys").
 import { withoutKeys } from "../platform/index.ts";
 import type { Store } from "../record/index.ts";
-import { HOST_BILLING_KEY, ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, resolutionRenamed } from "./setting-renames.ts";
+import { HOST_BILLING_KEY, ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, BALANCER_CONFLICT, LEGACY_BALANCER_KEY, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, resolutionRenamed } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES, type Settings } from "./setting-types.ts";
-import { keyShapeRefusal } from "./setting-validation.ts";
-import { lineEndOf, tomlAt, tomlKey, tomlKeyLines, type TomlTable, withoutTomlKey } from "./toml.ts";
+import { keyShapeRefusal, SettingError, validateSetting } from "./setting-validation.ts";
+import { addTomlTableEntry, renameTomlRootKey, tomlAt, tomlKey, type TomlTable, withoutTomlKey } from "./toml.ts";
 
 /** Where a retired key may sit: at the top of the file, or in the repo defaults, each repo's table, the role models or the role hosts. */
 export type RetiredPlace = "top level" | typeof REPO_DEFAULTS_KEY | "repos" | "role_models" | "role_hosts";
@@ -24,6 +24,7 @@ const REPO_PLACES: readonly RetiredPlace[] = ["top level", REPO_DEFAULTS_KEY, "r
 export const RETIRED_KEYS: readonly RetiredKey[] = [
   { key: LEGACY_HOST_KEY, places: ["top level"], replacement: "host_roles", why: "host_roles names every host set up, where host named one" },
   { key: RESOLUTION_KEY_BEFORE_RENAME, places: REPO_PLACES, replacement: "graph_resolution", why: "the setting took the field's own term, and its values did too" },
+  { key: LEGACY_BALANCER_KEY, places: ["top level"], replacement: "quota_balancer", why: "Quota Balancer selects subscriptions by remaining quota" },
   { key: ISSUE_SYNC_BEFORE_TABLE, places: ["top level"], replacement: "sync", why: "sync says what comes in for each kind, where issue_sync covered issues alone" },
   { key: "branching_strategy", places: REPO_PLACES, replacement: null, why: "the planner groups the tasks into pull requests" },
   { key: "review_mode", places: REPO_PLACES, replacement: null, why: "every task is reviewed with its feature branch" },
@@ -113,24 +114,21 @@ function renamedValue(file: Record<string, unknown>, path: readonly string[]): T
  * The file's text without the retired `host` key. Its value goes into host_roles, as a host in the
  * planner's role, unless host_roles names it. Throws Error when host_roles is no table.
  */
-function withoutLegacyHost(text: string): string {
-  const file = Bun.TOML.parse(text) as Record<string, unknown>;
+function withoutLegacyHost(text: string, file: Record<string, unknown>): string {
   const host = typeof file[LEGACY_HOST_KEY] === "string" ? file[LEGACY_HOST_KEY].trim() : "";
   const roles = file.host_roles;
   if (host === "" || tomlAt(roles, [host]) !== undefined) return withoutTomlKey(text, [LEGACY_HOST_KEY]);
-  if (roles === undefined) return withoutTomlKey(text, [LEGACY_HOST_KEY], { host_roles: { [host]: DEFAULT_HOST_ROLE } });
-  const removed = withoutTomlKey(text, [LEGACY_HOST_KEY]);
-  const lines = removed.split("\n");
-  const at = tomlKeyLines(removed)(["host_roles"])!;
-  const line = lines[at - 1]!;
-  const bare = line.replace(/\r$/, "");
-  const withNext = (next: string): string => `${bare}${lineEndOf(text)}${next}${line.slice(bare.length)}`;
-  const role = `${tomlKey(host)} = ${JSON.stringify(DEFAULT_HOST_ROLE)}`;
-  if (line.trimStart().startsWith("[")) lines[at - 1] = withNext(role);
-  else if (/^\s*["']?host_roles["']?\s*\./.test(line)) lines[at - 1] = withNext(`host_roles.${role}`);
-  else if (isTable(roles)) lines[at - 1] = line.replace(/\{\s*(\}?)/, (_, empty: string) => `{ ${role}${empty === "" ? ", " : " }"}`);
-  else throw new Error(`host_roles is no table: set ${host} in it by hand, then remove ${LEGACY_HOST_KEY}`);
-  return lines.join("\n");
+  if (roles !== undefined && !isTable(roles)) throw new Error(`host_roles is no table: set ${host} in it by hand, then remove ${LEGACY_HOST_KEY}`);
+  const host_roles = { ...roles, [host]: DEFAULT_HOST_ROLE };
+  const migrated = roles === undefined
+    ? withoutTomlKey(text, [LEGACY_HOST_KEY], { host_roles: { [host]: DEFAULT_HOST_ROLE } })
+    : withoutTomlKey(addTomlTableEntry(text, "host_roles", host, DEFAULT_HOST_ROLE), [LEGACY_HOST_KEY]);
+  const expected: Record<string, unknown> = { ...file, host_roles };
+  delete expected[LEGACY_HOST_KEY];
+  if (!Bun.deepEquals(Bun.TOML.parse(migrated), expected, true)) {
+    throw new SettingError(`Cannot preserve settings while migrating host. Set ${host} in host_roles by hand.`, [LEGACY_HOST_KEY]);
+  }
+  return migrated;
 }
 
 /**
@@ -145,7 +143,18 @@ export function removeRetiredKey(text: string, key: string, created: CreatedRole
   if (keyed !== null) throw keyed;
   const found = retiredSettings(text, created).filter(({ retired }) => retired.key === key);
   if (found.length === 0) return text;
-  const removed = key === LEGACY_HOST_KEY ? withoutLegacyHost(text) : found.reduce((rest, { path }) => withoutTomlKey(rest, path, renamedValue(file, path)), text);
+  if (key === LEGACY_BALANCER_KEY) {
+    if (Object.hasOwn(file, "quota_balancer")) throw new SettingError(BALANCER_CONFLICT, [key]);
+    const policy = validateSetting("quota_balancer", file[key]);
+    const migrated = renameTomlRootKey(text, key, "quota_balancer");
+    const expected: Record<string, unknown> = { ...file, quota_balancer: policy };
+    delete expected[key];
+    if (!Bun.deepEquals(Bun.TOML.parse(migrated), expected, true)) {
+      throw new SettingError(`Cannot preserve settings while migrating ${key}. Rename it to quota_balancer by hand.`, [key]);
+    }
+    return migrated;
+  }
+  const removed = key === LEGACY_HOST_KEY ? withoutLegacyHost(text, file) : found.reduce((rest, { path }) => withoutTomlKey(rest, path, renamedValue(file, path)), text);
   Bun.TOML.parse(removed);
   return removed;
 }

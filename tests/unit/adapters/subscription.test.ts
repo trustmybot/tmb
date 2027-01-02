@@ -1,0 +1,423 @@
+import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { probeSubscriptionQuota, readSubscriptionQuota, recordClaudeQuota } from "../../../src/adapters/index.ts";
+import { statusLineSource } from "../../../src/adapters/claude-code/subscription.ts";
+
+setDefaultTimeout(30_000);
+
+const source = statusLineSource("claude", []);
+
+let home: string;
+let env: NodeJS.ProcessEnv;
+const resets = Math.floor(Date.now() / 1000) + 600;
+const auth = { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max", email: "private@example.org", orgId: "private-org" };
+const status = JSON.stringify({ token: "private-token", rate_limits: {
+  five_hour: { used_percentage: 0, resets_at: resets },
+  seven_day: { used_percentage: 42.5, resets_at: resets + 7200 },
+} });
+const account = { type: "chatgpt", email: auth.email, planType: "plus" };
+const limits = {
+  primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: resets },
+  secondary: { usedPercent: 15, windowDurationMins: 300, resetsAt: resets },
+};
+
+beforeEach(() => {
+  home = mkdtempSync(path.join(tmpdir(), "quota-"));
+  env = { PATH: home, HOME: home, AUTH: JSON.stringify(auth), ACCOUNT: JSON.stringify(account), LIMITS: JSON.stringify(limits) };
+  for (const command of ["claude", "codex"]) {
+    writeFileSync(path.join(home, command), `#!${process.execPath}
+      import { createInterface } from "node:readline";
+      if (process.env.HANG) await Bun.sleep(60000);
+      const args = process.argv.slice(2).join(" ");
+      if (args === "auth status --json") {
+        console.log(process.env.AUTH);
+        process.exit(0);
+      }
+      if (args !== "app-server") process.exit(2);
+      const methods = ["initialize", "initialized", "account/read", "account/rateLimits/read"];
+      for await (const line of createInterface({ input: process.stdin })) {
+        const { id, method, params } = JSON.parse(line);
+        if (method !== methods.shift()) process.exit(3);
+        if (method === "initialized") continue;
+        if (method === "account/read" && JSON.stringify(params) !== '{"refreshToken":false}') process.exit(4);
+        const result = method === "initialize" ? {userAgent:"fixture"} :
+          method === "account/read" ? {account:JSON.parse(process.env.ACCOUNT)} :
+          {rateLimits:JSON.parse(process.env.LIMITS)};
+        console.log(JSON.stringify({id,result}));
+      }
+    `, { mode: 0o700 });
+  }
+});
+afterEach(() => {
+  setSystemTime();
+  rmSync(home, { recursive: true, force: true });
+});
+
+test("app-server verifies subscription and maps windows by duration", async () => {
+  const start = Date.now();
+  const result = await readSubscriptionQuota("codex", env);
+  expect(result).toEqual({ account: expect.stringMatching(/^[a-f0-9]{64}$/u), source: "codex app-server", observedAt: expect.any(Number),
+    five_hour: { used: 15, resetAt: resets * 1000 }, weekly: { used: 100, resetAt: resets * 1000 } });
+  if ("observedAt" in result) expect(result.observedAt).toBeGreaterThanOrEqual(start);
+});
+
+test("unknown accounts, invalid limits and unsupported hosts yield only safe reasons", async () => {
+  for (const override of [
+    ...[{ type: "apiKey" }, { planType: "unknown" }, { email: "" }].map((change) => ({ ACCOUNT: JSON.stringify({ ...account, ...change }) })),
+    ...[{ usedPercent: -1 }, { usedPercent: 101 }, { usedPercent: "0" }, { resetsAt: 1 }, { resetsAt: resets * 1000 },
+      { windowDurationMins: 60 }].map((change) => ({ LIMITS: JSON.stringify({ primary: { ...limits.primary, ...change } }) })),
+    { LIMITS: "{}" }, { LIMITS: "private-invalid" },
+  ]) {
+    const result = await readSubscriptionQuota("codex", { ...env, ...override });
+    expect(result).toEqual({ reason: expect.any(String) });
+    expect(JSON.stringify(result)).not.toContain("private");
+  }
+  expect(await readSubscriptionQuota("antigravity", env)).toHaveProperty("reason");
+  expect(await readSubscriptionQuota("other", env)).toHaveProperty("reason");
+});
+
+test("Claude Team and Ultra logins can record and read usage", async () => {
+  for (const subscriptionType of ["team", "ultra"]) {
+    const login = { ...env, AUTH: JSON.stringify({ ...auth, subscriptionType }) };
+    await recordClaudeQuota(status, login);
+    expect(await readSubscriptionQuota("claude-code", login)).toHaveProperty("weekly.used", 42.5);
+  }
+});
+
+test("statusLine stores only normalized private usage and matches the current login", async () => {
+  await recordClaudeQuota(status, env);
+  await recordClaudeQuota(status, env);
+  const folder = path.join(home, ".tmb-quota");
+  expect(readdirSync(folder)).toEqual(["claude-code.json"]);
+  const file = path.join(folder, "claude-code.json");
+  const text = readFileSync(file, "utf8");
+  expect(text).not.toContain("private");
+  expect(text).not.toContain("rate_limits");
+  if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+  const result = await readSubscriptionQuota("claude-code", env);
+  expect(result).toEqual({ account: JSON.parse(text).account, source: "claude-code statusLine", observedAt: JSON.parse(text).observedAt,
+    five_hour: { used: 0, resetAt: resets * 1000 }, weekly: { used: 42.5, resetAt: (resets + 7200) * 1000 } });
+  for (const change of [{ orgId: "other" }, { email: "other" }, { subscriptionType: null }, { loggedIn: false },
+    { authMethod: "api_key" }, { apiProvider: "bedrock" }, { apiKeySource: "ANTHROPIC_API_KEY" }, { email: "" }]) {
+    expect(await readSubscriptionQuota("claude-code", { ...env, AUTH: JSON.stringify({ ...auth, ...change }) })).toHaveProperty("reason");
+  }
+  const saved = JSON.parse(text);
+  saved.five_hour.resetAt = 1000;
+  writeFileSync(file, JSON.stringify(saved));
+  expect(await readSubscriptionQuota("claude-code", env)).toHaveProperty("reason");
+});
+
+test("malformed status and uncertain sign-in cannot write a snapshot or leak input", async () => {
+  for (const input of ["private-invalid", "{}", status.replace("42.5", "101"), status.replace(String(resets), "1")]) {
+    await expect(recordClaudeQuota(input, env)).rejects.toThrow(/^Cannot record subscription quota\.[^]*permissions\.$/);
+  }
+  await expect(recordClaudeQuota(status, { ...env, AUTH: "private-invalid" })).rejects.toThrow("Cannot record");
+  expect(await readSubscriptionQuota("claude-code", env)).toHaveProperty("reason");
+});
+
+test("ambient keys and alternate providers invalidate even an existing snapshot", async () => {
+  await recordClaudeQuota(status, env);
+  for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_BASE_URL", "TMB_ANTHROPIC_API_KEY"]) {
+    const overridden = { ...env, [name]: "private" };
+    await expect(recordClaudeQuota(status, overridden)).rejects.toThrow("Cannot record");
+    expect(await readSubscriptionQuota("claude-code", overridden)).toHaveProperty("reason");
+  }
+  for (const name of ["OPENAI_API_KEY", "TMB_OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "CODEX_MODEL_PROVIDER"]) {
+    expect(await readSubscriptionQuota("codex", { ...env, [name]: "private" })).toHaveProperty("reason");
+  }
+});
+
+test("both host probes stop on timeout", async () => {
+  const hung = { ...env, HANG: "1" };
+  await Promise.all([
+    expect(recordClaudeQuota(status, hung)).rejects.toThrow("Cannot record"),
+    readSubscriptionQuota("codex", hung).then((result) => expect(result).toHaveProperty("reason")),
+  ]);
+});
+
+for (const delayed of [false, true]) {
+  test(`a weekly peak survives in either publication order (delayed=${delayed})`, async () => {
+    const now = Date.now();
+    setSystemTime(new Date(now));
+    const gate = Promise.withResolvers<typeof auth>();
+    const earlier = source.recordSnapshot(status.replace("42.5", "99"), env, () => gate.promise);
+    if (!delayed) {
+      gate.resolve(auth);
+      await earlier;
+    }
+    setSystemTime(new Date(now + 10));
+    await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+    gate.resolve(auth);
+    await earlier;
+    const quota = await readSubscriptionQuota("claude-code", env);
+    expect(quota).toHaveProperty("weekly.used", 99);
+    expect(quota).toHaveProperty("observedAt", now + 10);
+  });
+}
+
+for (const live of ["weekly", "five_hour"] as const) {
+  const key = live === "weekly" ? "seven_day" : live;
+  const sibling = live === "weekly" ? "five_hour" : "weekly";
+  const other = sibling === "weekly" ? "seven_day" : sibling;
+  test(`recheck bounds ${live} freshness by the first live reset`, async () => {
+    const reset = resets * 1000;
+    const report = (used_percentage: number, resets_at: number) =>
+      source.recordSnapshot(JSON.stringify({ rate_limits: { [key]: { used_percentage, resets_at } } }), env, async () => auth);
+    setSystemTime(new Date(reset - 400_000));
+    await report(80, resets + 600);
+    setSystemTime(new Date(reset - 10_000));
+    await report(10, resets);
+    const { account } = await source.readSnapshot(env, async () => auth);
+    setSystemTime(new Date(reset - 1));
+    const quota = source.recheckSnapshot(env, account);
+    expect(quota[live]).toEqual({ used: 80, resetAt: reset + 600_000 });
+    expect(quota.observedAt).toBe(reset - 10_000);
+    expect(quota.validUntil).toBe(reset);
+    setSystemTime(new Date(reset));
+    expect(source.recheckSnapshot(env, account).observedAt).toBe(reset - 400_000);
+  });
+  for (const delayed of [false, true]) {
+    test(`overlapping ${live} peaks expire independently (delayed=${delayed})`, async () => {
+      const now = (resets - 600) * 1000;
+      const report = (used_percentage: number, offset: number, name: string = key) =>
+        JSON.stringify({ rate_limits: { [name]: { used_percentage, resets_at: resets + offset } } });
+      setSystemTime(new Date(now));
+      await source.recordSnapshot(report(99, 0), env, async () => auth);
+      setSystemTime(new Date(now + 10));
+      const gate = Promise.withResolvers<typeof auth>();
+      const pending = source.recordSnapshot(report(1, 1), env, () => gate.promise);
+      setSystemTime(new Date(now + 20));
+      await source.recordSnapshot(report(1, 4, other), env, async () => auth);
+      if (!delayed) {
+        gate.resolve(auth);
+        await pending;
+      }
+      setSystemTime(new Date(now + 30));
+      await source.recordSnapshot(report(90, 0), env, async () => auth);
+      gate.resolve(auth);
+      await pending;
+      const read = () => source.readSnapshot(env, async () => auth);
+      expect((await read())[live]?.used).toBe(99);
+      expect((await read()).observedAt).toBe(now + 20);
+      for (const [used, offset] of [[70, 2], [91, 1], [10, 2], [3, 0]] as const) {
+        await source.recordSnapshot(report(used, offset), env, async () => auth);
+      }
+      expect((await read())[live]?.used).toBe(99);
+      setSystemTime(new Date(resets * 1000));
+      expect((await read())[live]?.used).toBe(91);
+      setSystemTime(new Date((resets + 1) * 1000));
+      expect((await read())[live]?.used).toBe(70);
+      setSystemTime(new Date((resets + 2) * 1000));
+      expect((await read())[live]).toBeUndefined();
+    });
+  }
+  for (const changedReset of [false, true]) {
+    test(`all publication orders merge partial ${live} observations (changedReset=${changedReset})`, async () => {
+      const now = Date.now();
+      const reports = [
+        { [key]: { used_percentage: changedReset ? 99 : 89, resets_at: resets },
+          [other]: { used_percentage: 98, resets_at: resets } },
+        { [key]: { used_percentage: 90, resets_at: resets + Number(changedReset) } },
+        { [other]: { used_percentage: 1, resets_at: resets + 2 } },
+      ];
+      for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+        const writes = reports.map((rate_limits, index) => {
+          setSystemTime(new Date(now + index * 10));
+          const gate = Promise.withResolvers<typeof auth>();
+          const done = source.recordSnapshot(JSON.stringify({ rate_limits }), env, () => gate.promise);
+          return { gate, done };
+        });
+        for (const index of order) {
+          const write = writes[index]!;
+          write.gate.resolve(auth);
+          await write.done;
+        }
+        const quota = await source.readSnapshot(env, async () => auth);
+        expect(quota[live]?.used).toBe(changedReset ? 99 : 90);
+        expect(quota[live]?.resetAt).toBe(resets * 1000);
+        expect(quota[sibling]?.used).toBe(98);
+        expect(quota.observedAt).toBe(now + 10);
+        setSystemTime(new Date(now + 30));
+        await source.recordSnapshot(JSON.stringify({ rate_limits: reports[1] }), env, async () => auth);
+        expect((await source.readSnapshot(env, async () => auth)).observedAt).toBe(now + 20);
+        rmSync(path.join(home, ".tmb-quota", "claude-code.json"));
+      }
+    });
+  }
+}
+
+test("overflow blocks both windows until the last conflicting reset without extending to new resets", async () => {
+  setSystemTime(new Date((resets - 600) * 1000));
+  const read = () => source.readSnapshot(env, async () => auth);
+  for (let index = 0; index < 18; index++) {
+    const reading = { used_percentage: 1.2345678901234567, resets_at: resets + index };
+    await source.recordSnapshot(JSON.stringify({ rate_limits: { five_hour: reading, seven_day: reading } }), env, async () => auth);
+    const quota = await read();
+    expect(quota.five_hour?.used).toBe(index < 16 ? reading.used_percentage : 100);
+    expect(quota.weekly?.used).toBe(quota.five_hour?.used);
+  }
+  setSystemTime(new Date((resets + 16) * 1000));
+  expect((await read()).weekly?.resetAt).toBe((resets + 17) * 1000);
+  expect((await read()).five_hour?.used).toBeLessThan(2);
+});
+
+test("a damaged reset cannot erase a valid peak or refresh its timestamp", async () => {
+  const now = (resets - 600) * 1000;
+  setSystemTime(new Date(now));
+  await source.recordSnapshot(status, env, async () => auth);
+  const file = path.join(home, ".tmb-quota", "claude-code.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  saved.weekly = [saved.weekly, { ...saved.weekly, observedAt: now + 10, used: 100, token: "private" }];
+  writeFileSync(file, JSON.stringify(saved));
+  await expect(source.readSnapshot(env, async () => auth)).rejects.toThrow("Invalid window time");
+  setSystemTime(new Date(now + 20));
+  await source.recordSnapshot(JSON.stringify({ rate_limits: { five_hour: JSON.parse(status).rate_limits.five_hour } }), env, async () => auth);
+  const quota = await source.readSnapshot(env, async () => auth);
+  expect(quota.weekly?.used).toBe(42.5);
+  expect(quota.observedAt).toBe(now);
+  expect(readFileSync(file, "utf8")).not.toContain("private");
+});
+
+for (const reverse of [false, true]) {
+  test(`simultaneous reports retain each cap (reverse=${reverse})`, async () => {
+    setSystemTime(new Date());
+    const reports = [status.replace('"used_percentage":0', '"used_percentage":95').replace("42.5", "89"), status.replace("42.5", "90")];
+    for (const report of reverse ? reports.reverse() : reports) await source.recordSnapshot(report, env, async () => auth);
+    const quota = await source.readSnapshot(env, async () => auth);
+    expect(quota.weekly?.used).toBe(90);
+    expect(quota.five_hour?.used).toBe(95);
+  });
+}
+
+test("tied reports preserve a missing window and the higher reading across changed resets, isolated by login", async () => {
+  setSystemTime(new Date());
+  const partial = JSON.stringify({ rate_limits: { seven_day: { used_percentage: 95, resets_at: resets + 1 } } });
+  await source.recordSnapshot(partial, env, async () => auth);
+  await source.recordSnapshot(status, env, async () => auth);
+  const quota = await source.readSnapshot(env, async () => auth);
+  expect(quota.five_hour?.used).toBe(0);
+  expect(quota.weekly).toEqual({ used: 95, resetAt: (resets + 1) * 1000 });
+  const other = async () => ({ ...auth, orgId: "other" });
+  await source.recordSnapshot(status, env, other);
+  expect((await source.readSnapshot(env, other)).weekly?.used).toBe(42.5);
+  await expect(source.readSnapshot(env, async () => auth)).rejects.toThrow("Account mismatch");
+});
+
+test("a delayed former login cannot replace a newer account with a damaged sibling", async () => {
+  const gate = Promise.withResolvers<typeof auth>();
+  const earlier = source.recordSnapshot(status.replace("42.5", "99"), env, () => gate.promise);
+  setSystemTime(new Date(Date.now() + 10));
+  const other = async () => ({ ...auth, orgId: "other" });
+  await source.recordSnapshot(status, env, other);
+  const file = path.join(home, ".tmb-quota", "claude-code.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...saved, five_hour: { ...saved.five_hour, used: 101 } }));
+  gate.resolve(auth);
+  await earlier;
+  expect(JSON.parse(readFileSync(file, "utf8")).account).toBe(saved.account);
+  await source.recordSnapshot(status, env, other);
+  expect((await source.readSnapshot(env, other)).weekly?.used).toBe(42.5);
+  await expect(source.readSnapshot(env, async () => auth)).rejects.toThrow("Account mismatch");
+});
+
+test("a corrected clock allows refresh of a future snapshot", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now + 60_000));
+  await source.recordSnapshot(status, env, async () => auth);
+  setSystemTime(new Date(now));
+  await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+  expect((await source.readSnapshot(env, async () => auth)).weekly?.used).toBe(90);
+});
+
+test("refresh replaces truncated JSON and invalid newer observations without leaking private data", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  await source.recordSnapshot(status, env, async () => auth);
+  const file = path.join(home, ".tmb-quota", "claude-code.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  for (const broken of ['{"private":', ...[{ account: "private" }, { source: "private" }, { weekly: { ...saved.weekly, used: 101 } },
+    { five_hour: { used: 0, resetAt: 1 } }].map(change => JSON.stringify({ ...saved, ...change }))]) {
+    writeFileSync(file, broken);
+    setSystemTime(new Date(now - 10));
+    const refresh = source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+    setSystemTime(new Date(now));
+    await refresh;
+    expect((await source.readSnapshot(env, async () => auth)).weekly?.used).toBe(90);
+    expect(readFileSync(file, "utf8")).not.toContain("private");
+  }
+});
+
+test.skipIf(process.platform === "win32")("refresh rejects a dangling snapshot symlink", async () => {
+  await source.recordSnapshot(status, env, async () => auth);
+  const file = path.join(home, ".tmb-quota", "claude-code.json");
+  rmSync(file);
+  symlinkSync(path.join(home, "missing"), file);
+  await expect(source.recordSnapshot(status, env, async () => auth)).rejects.toThrow("Unsafe quota file");
+});
+
+for (const live of ["weekly", "five_hour"] as const) {
+  for (const gap of [0, 10]) test(`delayed report preserves live ${live} cap after sibling reset (gap=${gap})`, async () => {
+    const now = (resets - 600) * 1000;
+    setSystemTime(new Date(now));
+    const key = live === "weekly" ? "seven_day" : live;
+    const other = live === "weekly" ? "five_hour" : "seven_day";
+    const gate = Promise.withResolvers<typeof auth>();
+    const earlier = source.recordSnapshot(JSON.stringify({ rate_limits: {
+      [key]: { used_percentage: 89, resets_at: resets },
+    } }), env, () => gate.promise);
+    setSystemTime(new Date(now + gap));
+    await source.recordSnapshot(JSON.stringify({ rate_limits: {
+      [key]: { used_percentage: 90, resets_at: resets },
+      [other]: { used_percentage: 2, resets_at: resets - 599 },
+    } }), env, async () => auth);
+    setSystemTime(new Date(now + 1001));
+    gate.resolve(auth);
+    await earlier;
+    const result = await source.readSnapshot(env, async () => auth);
+    expect(result[live]?.used).toBe(90);
+    expect(result.observedAt).toBe(now + gap);
+  });
+}
+
+test("later lower usage cannot erase a peak or refresh a missing window", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+  setSystemTime(new Date(now + 10));
+  await source.recordSnapshot(status, env, async () => auth);
+  expect((await source.readSnapshot(env, async () => auth)).weekly?.used).toBe(90);
+  setSystemTime(new Date(now + 300_011));
+  await source.recordSnapshot(JSON.stringify({ rate_limits: { five_hour: JSON.parse(status).rate_limits.five_hour } }), env, async () => auth);
+  expect((await source.readSnapshot(env, async () => auth)).observedAt).toBe(now + 10);
+});
+
+test("a cap published during Claude authentication is visible to that reader", async () => {
+  await source.recordSnapshot(status, env, async () => auth);
+  const gate = Promise.withResolvers<typeof auth>();
+  const reading = source.readSnapshot(env, () => gate.promise);
+  await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+  gate.resolve(auth);
+  expect((await reading).weekly?.used).toBe(90);
+});
+
+for (const field of ["accountId", "workspaceId"]) {
+  test(`Codex binds the public ${field} when supplied`, async () => {
+    const read = async (id: string) => {
+      const result = await readSubscriptionQuota("codex", { ...env, ACCOUNT: JSON.stringify({ ...account, [field]: id }) });
+      if ("reason" in result) throw new Error(result.reason);
+      return result.account;
+    };
+    expect(await read("one")).not.toBe(await read("two"));
+  });
+}
+
+test("the synchronous recheck sees new usage and refuses a changed account", async () => {
+  await source.recordSnapshot(status, env, async () => auth);
+  const reading = await probeSubscriptionQuota("claude-code", env);
+  await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+  expect(reading.recheck?.()).toHaveProperty("weekly.used", 90);
+  await source.recordSnapshot(status, env, async () => ({ ...auth, orgId: "another" }));
+  expect(reading.recheck?.()).toHaveProperty("reason");
+});

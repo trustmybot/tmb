@@ -248,6 +248,7 @@ const TAKEN: [SettingName, string, unknown][] = [
   ["labels", "a name in labels.mapping", { groups: {}, other: { a: "x" }, mapping: { [KEY]: "a" } }],
   ["host_roles", "a name in host_roles", { [KEY]: "planner" }],
   ["role_hosts", "role_hosts.worker", { worker: KEY }],
+  ["quota_balancer", "quota_balancer.limits.codex.weekly", { enabled: true, limits: { codex: { weekly: KEY } } }],
   ["dashboard", "dashboard.theme", { theme: KEY }],
   ["sync", "sync.issues.filter", { issues: { filter: [KEY] } }],
   ["graph_resolution", "graph_resolution", KEY],

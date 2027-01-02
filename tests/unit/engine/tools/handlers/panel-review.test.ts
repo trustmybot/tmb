@@ -1164,3 +1164,17 @@ describe("a finding a panel reported", () => {
     expect(claim(B)).toBeNull();
   });
 });
+
+test("balanced same-host panel commands prepare the worktree and keep live replacements", async () => {
+  await featureWithWork();
+  writeSetting(store, HUMAN, "quota_balancer", { enabled: true });
+  const brief = planner(ASK);
+  const folder = reviewWorktreePath(project, feature(), A);
+  expect(brief.panel).toMatchObject({ starts: expect.arrayContaining([expect.objectContaining({ startOn: expect.objectContaining({ host: A, folder }) })]) });
+  expect(existsSync(path.join(folder, ".git"))).toBe(true);
+  const run = start(A);
+  const tracked = path.join(folder, git(folder, "ls-files").split("\n")[0]!);
+  writeFileSync(tracked, "live edits");
+  expect(planner().panel).toMatchObject({ replacements: [{ runs: [run], startOn: { host: A, folder } }] });
+  expect(readFileSync(tracked, "utf8")).toBe("live edits");
+});

@@ -684,3 +684,14 @@ describe("a role on a local model server", () => {
     });
   });
 });
+
+test("balancing defers even same-host starts to dispatch and disabling ignores cross-host preferences", () => {
+  roleHosts({ worker: OTHER });
+  writeSetting(store, HUMAN, "quota_balancer", { enabled: true });
+  const { id, brief } = taskStart(store, PLANNER, spec(), hostContext());
+  expect(brief.startOn?.argv).toEqual([...TMB, "role", "start", "worker", `task_id=${id}`]);
+  expect(brief.spawnName).toBeUndefined();
+  writeSetting(store, HUMAN, "quota_balancer", { enabled: false });
+  expect(taskBrief(store, PLANNER, { id }, hostContext()).startOn).toBeUndefined();
+  expect(readSettings(store).role_hosts?.worker).toBe(OTHER);
+});

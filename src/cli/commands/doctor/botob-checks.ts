@@ -44,13 +44,18 @@ export function hasGroups({ codeGraph, stateDir }: DoctorEnv): boolean {
   return !("reason" in folder) && hasBotobGroups(folder.botobHome);
 }
 
+/** The hosts on which a chat gets the text of its waiting BoToB messages from the hook for group posts, as "Loud or Quiet"; null for none. */
+export const messageHosts = (adapters: DoctorEnv["adapters"]): string | null =>
+  adapters.filter(({ botobGroupPosts }) => botobGroupPosts?.givesMessages === true).map(({ name }) => name).join(" or ") || null;
+
 /** Names a usable shared program that gives no chat its group posts, once there are groups. */
 function withoutPostsFindings(env: DoctorEnv, report: Report): Finding[] {
   const old = versionWithout(report, [GROUP_POSTS_CAPABILITY]);
   if (old === null || !hasGroups(env)) return [];
+  const hosts = messageHosts(env.adapters);
   return [finding(BOTOB_POSTS_CHECK, {
     status: "warn",
-    summary: `BoToB ${old} lacks \`${GROUP_POSTS_CAPABILITY}\`, so no chat gets the unread posts of its BoToB groups until tmb has updated BoToB`,
+    summary: `BoToB ${old} lacks \`${GROUP_POSTS_CAPABILITY}\`, so no chat gets the unread posts of its BoToB groups${hosts === null ? "" : `, and no ${hosts} chat the text of its waiting BoToB messages,`} until tmb has updated BoToB`,
     fix: { say: `\`${env.program.name} update\`, which updates BoToB too` },
   })];
 }

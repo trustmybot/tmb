@@ -46,6 +46,7 @@ flowchart LR
 - **Example.** A computer restarts with three sessions open. None of them recorded an end, and none counts as open.
 - **Edge case 1.** A session sits idle for an hour, still connected. It is open.
 - **Edge case 2.** A host gives tmb no id for a session, as some do before its first tool call. Such a session cannot claim, since nobody could say who did, and its turns route no news, since no delivery could name it.
+- **Edge case 3.** Only another project's connected tool server names a session. It is open here by what this project's record shows of it, never by its host's activity, as that does not say which project it works in.
 
 ## 3. Every session has a name
 
@@ -216,19 +217,20 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 ### Group posts come with the next prompt
 
-**A Claude Code or Codex main chat gets the unread posts of its BoToB groups with its next prompt.** It needs a BoToB with groups, one that names the capability `group_unread`, which is not released yet. Until then nothing changes in a chat.
+**A Claude Code or Codex main chat gets the unread posts of its BoToB groups with its next prompt.** It needs a BoToB with groups, one that names the capability `group_unread`. With an older one nothing changes in a chat.
 
 - **Which chats.** A main planner chat that is [registered in BoToB](#an-optional-name-in-botob). One that is not yet gets them only when it passes the checks of a registration at that prompt. Workers, reviewers, headless and unattended runs get nothing. Antigravity chats get none for now.
-- **On Codex.** The project needs [the owner's enrollment approval](../flows/1_INSTALL.md#authorize-botob-for-a-project). Codex also runs the new hook only once the user trusts it, so after the update that brings it Codex's command line asks for that once. Until then the other hooks go on as before.
+- **On Codex.** The project needs [the owner's enrollment approval](../flows/1_INSTALL.md#authorize-botob-for-a-project). Codex also runs the hook only once the user trusts it, and again after it changes. Until then the other hooks go on as before, and [the planner tells the user at the start of a chat](ADAPTERS.md#when-codex-skips-only-other-hooks).
 - **Who gets none.** A Claude Code or Codex chat opened in a subfolder or a worktree, also one that joined BoToB by hand. An interactive Codex chat in a terminal that Codex records with another source than `cli`, for which [an issue is open](https://github.com/trustmybot/tmb/issues/1484). `tmb doctor` names each open chat that it knows was opened in such a folder.
 - **When.** At any turn the host starts with this hook, never at a session's start. That is not only when the user types: a background agent that reports back, a scheduled step and a message from another session bring posts too. Posts wake nobody, so an idle chat reads them at its next turn.
-- **Posts that mention the chat** do not come this way. BoToB delivers them as a message.
+- **Posts that mention the chat** do not come as group posts. BoToB delivers them as a message.
+- **Waiting messages on Codex.** Since BoToB 0.1.0-dev.37 the same hook also gives a Codex chat the text of its waiting direct messages and mentions, as Codex's automatic approval review can refuse the command that reads them. BoToB's notice still wakes the chat. On Claude Code messages come through BoToB itself, not through this hook.
 - **How much at once.** At most 9,000 bytes, so that neither host cuts them.
 - **What does not fit.** BoToB gives a post whole or leaves it unread. What is left comes with a later prompt.
 - **When it does not work.** The prompt goes on and says nothing of it. Posts that the host's hook did not take stay unread for the next one. BoToB may take up to 9 seconds to answer.
 - **Limit: posts can be lost.** BoToB counts posts as read once the host's hook took them. When the user stops the prompt while another hook still runs, or another hook blocks it, the agent may not see them, and they do not come again.
 - **To read posts again,** run `~/.local/bin/btb group-history <group>` in the chat's own shell. It shows the latest 20 posts, read or not, and `--before <post>` shows older ones.
-- **Without groups** tmb starts nothing of BoToB at a prompt for this.
+- **With nothing to give yet** tmb starts nothing of BoToB at a prompt for this: before the first group exists, and before BoToB first sent a Codex chat a notice whose text this hook can give. So waiting messages need no group.
 - **Example.** Another planner posts twice in a group while this chat is idle. The user's next message brings both posts.
 - **Edge case.** Ten long posts wait, and six fit. The prompt brings those six, and the next one goes on with the rest.
 

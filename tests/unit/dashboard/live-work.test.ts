@@ -244,6 +244,27 @@ describe("the Live read", () => {
     expect(live(undefined, { projectDir: "/shop", probe: () => { throw new Error("no host"); } }).conversations[0]!.live).toBe(false);
   });
 
+  test("a card live by its host's activity has the time of that activity as its last event, and one live by the record the record's", () => {
+    const quiet = openSession("claude-code");
+    const activeAt = new Date(clock + LATER - 2 * MINUTE);
+    const seen: ActivitySource = { projectDir: "/shop", probe: (host) => (host === "claude-code" ? activeAt : null) };
+    const recorded = live().conversations[0]!.last_event_at;
+    expect(live(undefined, seen).conversations[0]).toMatchObject({ live_by: "recent_event", last_event_at: recorded });
+
+    clock += LATER;
+    setSystemTime(new Date(clock - 5 * MINUTE));
+    const busy = openSession("codex");
+    expect(live(undefined, seen, leases([], { unnamed: true })).conversations.map((s) => [s.id, s.live_by, s.last_event_at])).toEqual([
+      [conversationOf(quiet.session), "recent_event", activeAt.toISOString()],
+      [conversationOf(busy.session), "recent_event", new Date(clock - 5 * MINUTE).toISOString()],
+    ]);
+    const elsewhere = [{ host: "claude-code", hostSessionId: "claude-code-1" }];
+    expect(live(undefined, seen, leases([], { unnamed: true, elsewhere })).conversations.map((s) => [s.id, s.live_by, s.last_event_at])).toEqual([
+      [conversationOf(busy.session), "recent_event", new Date(clock - 5 * MINUTE).toISOString()],
+      [conversationOf(quiet.session), null, recorded],
+    ]);
+  });
+
   test("a session a running tool server's lease names is live by its connection, whatever its last event's age", () => {
     const { session } = openSession("claude-code");
     clock += 30 * LATER;

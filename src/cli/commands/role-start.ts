@@ -6,17 +6,19 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
-import { type ApiKeyRule, type ApiKeys, type HostAdapter, type KeychainReader, keychainReader, OPENROUTER_KEYCHAIN_ITEM, openRouterKeyOf, withoutApiKey } from "../../adapters/index.ts";
-import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, LocalServerDetails, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
+import { type ApiKeyRule, type ApiKeys, type HostAdapter, type probeSubscriptionQuota, withoutApiKey, type KeychainReader, keychainReader, OPENROUTER_KEYCHAIN_ITEM, openRouterKeyOf } from "../../adapters/index.ts";
+import { API_BILLING, beginHostStart, checkLocalModel, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStartPlan, inLocalRoleStart, isAnotherModel, keepStartProcesses, LocalServerDetails, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import { type SpawnListener, startPriceCopy } from "../../syncer/index.ts";
 import { type Output, STOP_SIGNALS } from "../program/index.ts";
 import { RealCost } from "./openrouter-run.ts";
 import { type NeededPrices, noPriceRefusal, PaidRun, type PaidStop, WATCH_EVERY_MS } from "./paid-run.ts";
+import { dispatchPlan } from "./subscription-routing.ts";
 import { cannotOpenLine } from "./record.ts";
 
 /** What a start uses of the process it runs in. */
 export type RoleStartPorts = {
   readonly env: NodeJS.ProcessEnv;
+  readonly readQuota?: typeof probeSubscriptionQuota;
   /** The user's API keys by host, taken out of `env`; none when absent. */
   readonly apiKeys?: ApiKeys;
   /** The system tmb runs on, whose Keychain may hold the OpenRouter key; defaults to this process's. */
@@ -121,7 +123,7 @@ export class RoleStarter {
     if (from === null) return notStarted();
     const localSession = localSessionOf(this.ports.env);
     if ("resume" in request) endLostStart(projectDir, request.resume, (host) => this.adapters.find(({ id }) => id === host)?.resume?.readSession);
-    const plan = this.planOf(projectDir, request, localSession);
+    const plan = await dispatchPlan((use) => this.onRecord(projectDir, use), projectDir, request, localSession, from.parent, this.ports.env, this.ports.readQuota);
     if (plan === null) return notStarted();
     if (plan.local !== undefined) {
       const refusal = await checkLocalModel(plan.local.server, plan.local.model, { fetch: this.ports.fetch });
@@ -151,7 +153,7 @@ export class RoleStarter {
     }
     const details = plan.local === undefined ? undefined : new LocalServerDetails(plan.local.server, plan.local.model, { fetch: this.ports.fetch });
     await details?.askBefore();
-    if (request.role === REVIEWER && !("resume" in request) && !this.beginReview(projectDir, request, localSession)) return notStarted();
+    if (request.role === REVIEWER && !("resume" in request) && !this.beginReview(projectDir, { ...request, host: plan.host }, localSession)) return notStarted();
     const reader = adapter.runReader(plan.resumes !== undefined);
     const pair = plan.local ?? plan.asked;
     const start: RoleStart = {
@@ -324,10 +326,6 @@ export class RoleStarter {
 
   private error(text: string): void {
     this.output.err(`tmb role start: ${text}`);
-  }
-
-  private planOf(projectDir: string, request: RoleStartRequest | RoleContinueRequest, localSession?: LocalSession): HostStart | null {
-    return this.onRecord(projectDir, (store) => ("resume" in request ? continueStartPlan(store, projectDir, request) : hostStartToRun(store, projectDir, request, localSession)));
   }
 
   /** Keeps the question a start goes on from for it, by the processes that run it; false, with a line that says why, when another start has it. */

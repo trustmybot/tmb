@@ -113,12 +113,15 @@ export type PanelRole = { part: PanelPart; means: string };
  * first and passed when their files ran again at the tip.
  */
 export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; buildsOn?: BuildsOn; noTest?: true; baseNotRun?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number; flaky?: string[]; flakyLeftOut?: number };
+/** Why a suite's newest comparison at the tip refused, and when: up to a cap, the tests that failed and those missing from the tip's report, or the `problem` that left nothing to compare, such as the time limit. */
+export type RefusedSuite = { strategy: AskedReview; at: string; failed?: string[]; failedLeftOut?: number; missing?: string[]; missingLeftOut?: number; problem?: string };
 /**
  * The review's tests at the tip: each suite with a clean result there, whichever review ran it; in `noCleanResult` the
- * strategies whose own suite has none, since it did not run or failed; and in `noTestsSet` those up to the branch's
- * strategy that the setting gives no tests of their own. All three are empty on a branch that changes only docs. `means` says what that asks.
+ * strategies whose own suite has none, since it did not run or failed; in `refused`, absent when empty, why those of them that
+ * were compared there refused, which no gate reads; and in `noTestsSet` those up to the branch's
+ * strategy that the setting gives no tests of their own. All are empty on a branch that changes only docs. `means` says what that asks.
  */
-export type ReviewTests = { results: SuiteResult[]; noCleanResult: AskedReview[]; noTestsSet: AskedReview[]; means: string };
+export type ReviewTests = { results: SuiteResult[]; noCleanResult: AskedReview[]; refused?: RefusedSuite[]; noTestsSet: AskedReview[]; means: string };
 
 /**
  * How long a branch's newest review took, in whole minutes, from when its code was finished, or from the verdict before when that

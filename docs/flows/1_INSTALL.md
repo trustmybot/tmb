@@ -177,7 +177,7 @@ Required means installed and working. Your Claude Code main chats of a tmb proje
 | Its log, and the problems it leaves to the planner | `.tmb/init.log` and `.tmb/init-problems.json` ([2_ONBOARD.md](2_ONBOARD.md#init-shows-little-and-leaves-the-rest-to-the-planner)) |
 | Each host's project files | The project |
 | The user’s default model and effort for the worker and reviewer, or the adapter’s recommendation when it cannot start or, as on Antigravity, no default is read | `role_models` in `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md#the-default-models)) |
-| A line for every setting the file lacks, and no [retired key](../architecture/CONFIG.md#retired-keys): init takes each one out, and its screen and its log say which | `.tmb/config.toml` |
+| A line for every missing setting except `quota_balancer`, and no [retired key](../architecture/CONFIG.md#retired-keys): init takes each one out, and its screen and its log say which | `.tmb/config.toml` |
 | The tool server for Claude Code, and the tool server and hooks for Codex | The user's own files of that host ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)) |
 | git's pre-push hook | Each repo tmb works in |
 | Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore`, in a section between two comment lines that name tmb; tmb adds and removes lines only there, so a line of yours that reads the same stays; with `tmb_files = "shared"` in `.tmb/config.toml`, none for the agent and skill files, which git then shows ([CONFIG.md](../architecture/CONFIG.md#tmb_files)) |
@@ -255,7 +255,7 @@ flowchart TD
 - **When it did not work.** The chat goes on, and its next prompt tries again. After two tries in a row that did not succeed, tmb tries at most once an hour. When BoToB refuses, nothing shows in the chat from 0.1.0-dev.35 on. With an older BoToB, Claude Code shows a notice of a failed hook, at most two in a row and then one an hour. A new start of the chat or another version of BoToB allows a try at once. `tmb-dev doctor` names an open chat that is not registered, with the reason of the last try and when the next one comes. For a chat whose launch folder tmb does not know, it says what holds if that is the project's own folder and what if not.
 - **A fork or `/clear`.** The new session gets a name of its own, and the old name stays with the old one. Resuming or compacting a chat keeps its name. A fork, and a chat you go back to with `/resume` in a running Claude Code, joins at its first prompt and not at its start.
 - **A name you joined by hand** stays, beside the new one.
-- **Group posts.** A hook of its own, `tmb hook botob-posts`, brings [the unread posts of the chat's groups](../architecture/COMMUNICATION.md#group-posts-come-with-the-next-prompt) at the chat's next turn, once a BoToB with groups is released.
+- **Group posts.** A hook of its own, `tmb hook botob-posts`, brings [the unread posts of the chat's groups](../architecture/COMMUNICATION.md#group-posts-come-with-the-next-prompt) at the chat's next turn.
 - **Example.** You open a chat in the project's folder and type `/clear` an hour later. Another planner that writes to the name from before the clear does not reach the new session, which has its own name in `tmb-dev session list`.
 
 What tmb checks first is in [the adapters' page](../architecture/ADAPTERS.md#an-optional-name-in-botob).
@@ -266,7 +266,7 @@ What tmb checks first is in [the adapters' page](../architecture/ADAPTERS.md#an-
 
 | Approval | What it allows | When it is asked |
 |---|---|---|
-| Enrollment | tmb may register your Codex main chats of this project in BoToB, so that other planners can write to them, and get [the posts of their groups](../architecture/COMMUNICATION.md#group-posts-come-with-the-next-prompt) | By either command, until you approve it |
+| Enrollment | tmb may register your Codex main chats of this project in BoToB, so that other planners can write to them, and get [the posts of their groups and the text of waiting messages](../architecture/COMMUNICATION.md#group-posts-come-with-the-next-prompt) | By either command, until you approve it |
 | Service | The syncer may wake those chats for comments on GitHub | By either command after the first approval, and only when `wake_from` names somebody, until you approve it |
 
 1. **Read what tmb found.** The command shows the program, its version, its store and its server. When tmb cannot use them, it says why and asks for nothing.

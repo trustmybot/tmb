@@ -4,11 +4,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, settingsOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, registerSubscriptionHost, readSettings, roleModelText, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { registerFamilyOrder, registerRoleModelFamily, configFilePath, configFileText, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncAnswered, syncPresetOf, type SyncSettings, changedSync } from "../../../../src/engine/workspace/index.ts";
-import type { PrTests, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
+import type { PrTests, SettingValues, TestSuite } from "../../../../src/engine/workspace/setting-types.ts";
 import { setHostModelRulesForTest } from "../../../lib/host-model-rules.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 import { WRITTEN_DEFAULTS } from "../../../lib/values.ts";
@@ -23,6 +23,9 @@ let dir: string;
 /** The lines of the config file that set a key of sync. */
 const syncKeysSet = (): string[] => readFileSync(configFilePath(dir), "utf8").split("\n").filter((line) => line.startsWith("sync."));
 let store: Store;
+
+registerSubscriptionHost("codex");
+registerSubscriptionHost("claude-code");
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "tmb-settings-"));
@@ -455,6 +458,31 @@ describe("settingLines", () => {
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
     ]);
+  });
+});
+
+describe("quota_balancer", () => {
+  test("accepts optional windows, empty limits and inclusive percentages", () => {
+    const cases: NonNullable<SettingValues["quota_balancer"]["limits"]>[] = [{}, { codex: {} }, { codex: { five_hour: 0, weekly: 100 }, "claude-code": { weekly: 72.5 } }];
+    for (const limits of cases) {
+      const value = { enabled: true, limits };
+      expect(validateSetting("quota_balancer", value)).toEqual(value);
+    }
+    expect(settingLines(readSettings(store)).some((line) => line.startsWith("Quota Balancer"))).toBe(false);
+    writeSetting(store, HUMAN, "quota_balancer", { enabled: false, limits: { codex: { weekly: 0 } } });
+    expect(settingLines(readSettings(store))).toContain("Quota Balancer: disabled, codex weekly 0%");
+  });
+
+  test("refuses malformed tables and unknown keys even when disabled", () => {
+    for (const bad of [null, false, [], {}, { enabled: "false" }, { enabled: true, limit: {} }]) {
+      expect(() => validateSetting("quota_balancer", bad)).toThrow("quota_balancer");
+    }
+    for (const limits of [null, [], "codex", { other: {} }, { antigravity: {} }, { codex: null }, { codex: [] }, { codex: { daily: 50 } }]) {
+      expect(() => validateSetting("quota_balancer", { enabled: false, limits })).toThrow("quota_balancer.limits");
+    }
+    for (const weekly of [-0.1, 100.1, NaN, Infinity, "50", null, false, {}]) {
+      expect(() => validateSetting("quota_balancer", { enabled: true, limits: { codex: { weekly } } })).toThrow("quota_balancer.limits.codex.weekly must be a used percentage from 0 to 100");
+    }
   });
 });
 
@@ -1205,7 +1233,7 @@ describe("sync", () => {
 });
 
 
-const NO_SETTINGS = { account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
+const NO_SETTINGS = { quota_balancer: null, account: null, wake_from: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, role_hosts: null, issue_remote: null, attribution: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {

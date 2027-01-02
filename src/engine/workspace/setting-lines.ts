@@ -10,6 +10,7 @@ import { syncOf } from "./settings.ts";
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
   role_hosts: "role hosts",
+  quota_balancer: "Quota Balancer",
   base_branch: "base branch",
   checks: "checks",
   shared_folders: "shared folders",
@@ -157,6 +158,12 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     if (name === "host_roles" && value !== null) {
       const entries = Object.entries(value as HostRoles);
       return `${LABELS[name]}: ${entries.length === 0 ? "(none)" : entries.map(([host, role]) => `${host} ${role}`).join(", ")}`;
+    }
+    if (name === "quota_balancer") {
+      if (settings.quota_balancer == null) return null;
+      const { enabled, limits } = settings.quota_balancer;
+      const caps = Object.entries(limits ?? {}).flatMap(([host, windows]) => Object.entries(windows).map(([window, percent]) => `${host} ${window} ${percent}%`));
+      return [`${LABELS[name]}: ${enabled ? "enabled" : "disabled"}`, ...caps].join(", ");
     }
     if (name === "role_hosts") {
       const entries = Object.entries((value ?? {}) as RoleHosts);
