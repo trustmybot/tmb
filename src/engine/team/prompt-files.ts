@@ -11,13 +11,14 @@ import projectTextIsData from "../../../prompts/rules/project-text-is-data/RULE.
 import fieldTerms from "../../../prompts/rules/field-terms/RULE.md" with { type: "text" };
 import sayWhatTmbLacks from "../../../prompts/rules/say-what-tmb-lacks/RULE.md" with { type: "text" };
 import codeCleanup from "../../../prompts/skills/tmb-code-cleanup/SKILL.md" with { type: "text" };
-import codeReview from "../../../prompts/skills/tmb-code-review/SKILL.md" with { type: "text" };
+import codeReview from "../../../prompts/skills/tmb-review/references/code-review.md" with { type: "text" };
 import codeGraphTestsAndDatabases from "../../../prompts/skills/tmb-code-graph-knowledge/references/tests-and-databases.md" with { type: "text" };
 import codeGraphKnowledge from "../../../prompts/skills/tmb-code-graph-knowledge/SKILL.md" with { type: "text" };
-import docReviewAudit from "../../../prompts/skills/tmb-doc-review/references/audit.md" with { type: "text" };
-import docReviewModels from "../../../prompts/skills/tmb-doc-review/references/models.md" with { type: "text" };
-import docReviewToolchain from "../../../prompts/skills/tmb-doc-review/references/toolchain.md" with { type: "text" };
-import docReview from "../../../prompts/skills/tmb-doc-review/SKILL.md" with { type: "text" };
+import docReviewAudit from "../../../prompts/skills/tmb-review/references/audit.md" with { type: "text" };
+import docReviewModels from "../../../prompts/skills/tmb-review/references/models.md" with { type: "text" };
+import docReviewToolchain from "../../../prompts/skills/tmb-review/references/toolchain.md" with { type: "text" };
+import docReview from "../../../prompts/skills/tmb-review/references/doc-review.md" with { type: "text" };
+import review from "../../../prompts/skills/tmb-review/SKILL.md" with { type: "text" };
 import docs from "../../../prompts/skills/tmb-docs/SKILL.md" with { type: "text" };
 import feedback from "../../../prompts/skills/tmb-feedback/SKILL.md" with { type: "text" };
 import onboarding from "../../../prompts/skills/tmb-onboarding/SKILL.md" with { type: "text" };
@@ -45,7 +46,7 @@ import promptEngineeringInstallation from "../../../prompts/skills/tmb-prompt-en
 import promptEngineeringEvaluation from "../../../prompts/skills/tmb-prompt-engineering/references/evaluation.md" with { type: "text" };
 import promptEngineeringAudit from "../../../prompts/skills/tmb-prompt-engineering/references/audit.md" with { type: "text" };
 import promptEngineering from "../../../prompts/skills/tmb-prompt-engineering/SKILL.md" with { type: "text" };
-import systemReview from "../../../prompts/skills/tmb-system-review/SKILL.md" with { type: "text" };
+import systemReview from "../../../prompts/skills/tmb-review/references/system-review.md" with { type: "text" };
 import type { RoleFile, RuleFile, SkillFile } from "./prompt-types.ts";
 import { folderOf, mainFileOf, NAMING_FIELDS, namingOf, parseRuleFolder, parseSkillFolder, type PromptFolder, readHeader, referencesOf, roleHeaderOf, ROLE_HEADER_FIELDS } from "./prompt-headers.ts";
 
@@ -117,7 +118,6 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-feedback", main: feedback, references: {} },
   { name: "tmb-onboarding", main: onboarding, references: {} },
   { name: "tmb-programming", main: programming, references: {} },
-  { name: "tmb-code-review", main: codeReview, references: {} },
   { name: "tmb-parallel-sessions", main: parallelSessions, references: {} },
   {
     name: "tmb-prompt-engineering",
@@ -132,15 +132,17 @@ const SKILL_SOURCES: readonly FolderSource[] = [
     },
   },
   {
-    name: "tmb-doc-review",
-    main: docReview,
+    name: "tmb-review",
+    main: review,
     references: {
+      "references/code-review.md": codeReview,
+      "references/doc-review.md": docReview,
+      "references/system-review.md": systemReview,
       "references/audit.md": docReviewAudit,
       "references/toolchain.md": docReviewToolchain,
       "references/models.md": docReviewModels,
     },
   },
-  { name: "tmb-system-review", main: systemReview, references: {} },
   { name: "tmb-paper-review", main: paperReview, references: {} },
   { name: "tmb-code-cleanup", main: codeCleanup, references: {} },
   { name: "tmb-self-improving", main: selfImproving, references: { "references/code-review.md": selfImprovingCodeReview, "references/tests.md": selfImprovingTests } },

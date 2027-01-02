@@ -24,6 +24,7 @@ const SHIPPED = [
   "tmb-feedback",
   "tmb-onboarding",
   "tmb-programming",
+  "tmb-review",
   "tmb-code-review",
   "tmb-parallel-sessions",
   "tmb-skill-creator",
@@ -40,7 +41,7 @@ const SHIPPED = [
 
 describe("tmb's own skills", () => {
   test("the list holds each skill once, in the order tmb writes them", () => {
-    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-software-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-prompt-engineering", "tmb-doc-review", "tmb-system-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improving"]);
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-software-planning", "tmb-docs", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-parallel-sessions", "tmb-prompt-engineering", "tmb-review", "tmb-paper-review", "tmb-code-cleanup", "tmb-self-improving"]);
   });
 
   test("tmb-software-planning ships its title rule as a reference and names it where an issue, a task and a pull request get their titles", () => {
@@ -191,7 +192,21 @@ describe("tmb's own skills", () => {
 
   test("the Planner routes deep or requested system reviews directly to system review", () => {
     const role = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
-    expect(role.split("\n")).toContain("- Deep or requested system review: tmb-system-review.");
+    expect(role.split("\n")).toContain("- Deep or requested system review: tmb-review (references/system-review.md).");
+  });
+
+  test("only the Reviewer preloads review and starts with the branch procedure", () => {
+    const review = SKILLS.find(({ name }) => name === "tmb-review")!;
+    const reviewers = SUBAGENT_ROLES.filter((role) => role.skills?.includes(review.name));
+    expect(reviewers.map(({ name }) => name)).toEqual(["reviewer"]);
+    expect(reviewers[0]!.prompt).toContain("references/code-review.md");
+    const planner = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
+    expect(planner).toContain("tmb-review (references/doc-review.md)");
+    for (const kind of ["code", "doc", "system"]) {
+      const route = `references/${kind}-review.md`;
+      expect(review.prompt).toContain(`](${route})`);
+      expect(review.references).toContainEqual({ path: route, text: readFileSync(path.join(SKILLS_DIR, review.name, route), "utf8") });
+    }
   });
 
   test("every planning reference ships and is linked from the stage that needs it", () => {
@@ -428,7 +443,7 @@ describe("tmb's own skills", () => {
     expect(namedInRole(role).length).toBeGreaterThan(0);
     const preloaded = new Set(SUBAGENT_ROLES.flatMap((subagent) => subagent.skills ?? []));
     expect(preloaded.size).toBeGreaterThan(0);
-    expect(namedInRole(role).filter((name) => preloaded.has(name))).toEqual([]);
+    expect(namedInRole(role).filter((name) => preloaded.has(name))).toEqual(["tmb-review"]);
     const project = openRecord();
     const host = "skills-test";
     const file = (root: string, name: string) => path.join(root, name, "SKILL.md");

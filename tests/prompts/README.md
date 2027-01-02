@@ -26,7 +26,7 @@ Each case runs in a fresh copy of the [shop fixture](../agent-run/fixtures/shop)
 
 **A skill counts as loaded when the session calls the Skill tool naming it, or reads its `SKILL.md` under `.claude/skills/`.** The runner matches each call to its successful tool result by tool-use ID. Failed calls and calls without a result do not count.
 
-**A skill a role's header preloads sets `preloadedBy` to that role**, such as `preloadedBy: "worker"` in [tmb-programming.ts](tmb-programming.ts): no message triggers it, so it has no load cases, and its function case counts it loaded once the session successfully starts that role's agent. A lint test holds each role's `skills:` header to the case files' `preloadedBy`.
+**Set `preloadedBy` to the role whose header preloads the skill.** The function case counts the skill as loaded when the session successfully starts that role’s agent. Leave `load` empty for skills used only through preloading, such as [tmb-programming](tmb-programming.ts). Keep load cases when the Planner also selects the skill on demand. For example, the Reviewer preloads [tmb-review](tmb-review.ts), and its load case checks that the Planner selects it for contradictory docs. A lint test checks each role’s `skills:` header against `preloadedBy`.
 
 ## Messages
 

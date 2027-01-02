@@ -36,7 +36,7 @@ export type SkillCases = {
   setup: Setup;
   /** The role whose header preloads the skill, such as "worker": its agent starts with the skill loaded. */
   preloadedBy?: string;
-  /** 3 to 5 situations that should load the skill, said in different words; empty when `preloadedBy` is set, since nothing triggers a preloaded skill. */
+  /** Situations that should trigger a Planner load, usually 3 to 5. Keep these even with `preloadedBy` when the Planner also loads the skill on demand. Leave empty for preload-only skills. */
   load: LoadCase[];
   /** 2 or 3 near situations that should not, each naming its neighbour. */
   skip: SkipCase[];

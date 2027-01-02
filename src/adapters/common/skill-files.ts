@@ -17,6 +17,15 @@ export type SkillFilesSpec = { readonly skillsDir: string; readonly skillFile: s
 /** Opens the frontmatter line that names the reference files tmb wrote beside the SKILL.md, as a JSON list of their paths. */
 const REFERENCES_LINE = "# tmb wrote these files beside this one: ";
 
+const FORMER_REVIEWS = ["tmb-code-review", "tmb-doc-review", "tmb-system-review"];
+
+// The retired doc skill recorded paths but no checksums. Only delete known shipped bytes.
+const DOC_REVIEW_HASHES = new Map([
+  ["references/audit.md", "0a4f3ab438fe36ca6aaf971da74d91918be8a6bc03d8b05174e489cc4b00cdcd"],
+  ["references/models.md", "60d507ce0bc0dc675b1b339e4ae9165d002e74c7ec6d64981ec21fa447c3769d"],
+  ["references/toolchain.md", "733274618e4af79555d48bab6c3a318ac63a6d8e9fdd7325a639a81776674f82"],
+]);
+
 const RETIRED_CREATOR = "tmb-skill-creator";
 const CREATOR_REPLACEMENT = "tmb-prompt-engineering";
 
@@ -110,14 +119,15 @@ function recordedReferences(main: string, mark: TmbMark): string[] {
   }
 }
 
+function matchesRelease(file: string, hash: string | undefined): boolean {
+  return hash !== undefined && createHash("sha256").update(readFileSync(file)).digest("hex") === hash;
+}
+
 /** Deletes `ref` in the skill's `folder` when it is a plain file reached through no symlink, and each folder above it that it leaves empty, up to `folder`, which stays; whether it deleted it. */
 function deleteReference(folder: string, ref: string, skillFile: string, knownHashes?: ReadonlyMap<string, string>): boolean {
   if (referenceState(folder, ref, skillFile) !== "file") return false;
   const file = path.join(folder, ref);
-  if (knownHashes !== undefined) {
-    const hash = knownHashes.get(ref);
-    if (hash === undefined || createHash("sha256").update(readFileSync(file)).digest("hex") !== hash) return false;
-  }
+  if (knownHashes !== undefined && !matchesRelease(file, knownHashes.get(ref))) return false;
   rmSync(file);
   for (let dir = path.dirname(file); dir !== folder && dir.startsWith(folder + path.sep); dir = path.dirname(dir)) {
     if (readdirSync(dir).length > 0) break;
@@ -201,10 +211,66 @@ export class SkillFiles extends MarkedFiles<Skill> {
     return undefined;
   }
 
+  /** A customized reference can outlive its retired SKILL.md. Predict deletion only for recorded, shipped bytes. */
+  keptDocReferences(projectDir: string): string[] {
+    const main = this.filePath(projectDir, "tmb-doc-review");
+    const folder = path.dirname(main);
+    const refs = [...DOC_REVIEW_HASHES.keys()].filter((ref) => this.stateOf(folder, ref) === "file");
+    if (!refs.length || !lstatSync(main, { throwIfNoEntry: false })?.isFile()) return refs;
+    const recorded = this.recorded(main);
+    return refs.filter((ref) => !recorded.includes(ref) || !matchesRelease(path.join(folder, ref), DOC_REVIEW_HASHES.get(ref)));
+  }
+
+  /** Undefined for a normal install. On a collision only unedited shipped procedures can stand in for the Reviewer. */
+  reviewFallback(projectDir: string, review: Skill): string[] | undefined {
+    const replacement = this.filePath(projectDir, review.name);
+    try {
+      const folder = lstatSync(path.dirname(replacement), { throwIfNoEntry: false });
+      if (!folder) return undefined;
+      if (folder.isDirectory()) {
+        const main = lstatSync(replacement, { throwIfNoEntry: false });
+        if ((!main || (main.isFile() && this.isOurs(replacement) && !this.isEdited(replacement))) &&
+            this.ownedReferences(projectDir, review).length === (review.references?.length ?? 0)) return undefined;
+      }
+    } catch {
+      // An unreadable replacement is a collision. Only verified former skills can stand in.
+    }
+    return FORMER_REVIEWS.filter((name) => {
+      const file = this.filePath(projectDir, name);
+      try {
+        return lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isDirectory() &&
+          lstatSync(file, { throwIfNoEntry: false })?.isFile() && this.isOurs(file) && !this.isEdited(file);
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  /** Role files can be rendered before skill setup, so predict which old targets setup will keep. */
+  formerReviewFile(projectDir: string, name: string, review: Skill): string | undefined {
+    if (!FORMER_REVIEWS.includes(name)) return undefined;
+    const former = this.filePath(projectDir, name);
+    if (!lstatSync(path.dirname(former), { throwIfNoEntry: false })?.isDirectory()) return undefined;
+    if (!lstatSync(former, { throwIfNoEntry: false })?.isFile()) return undefined;
+    if (!this.isOurs(former) || this.isEdited(former)) return former;
+    return this.reviewFallback(projectDir, review) === undefined ? undefined : former;
+  }
+
   protected override keptRetiredFiles(projectDir: string, skills: readonly Skill[]): readonly string[] {
-    if (!skills.some(({ name }) => name === CREATOR_REPLACEMENT)) return [];
-    const former = this.formerCreatorFile(projectDir);
-    return former === undefined ? [] : [former];
+    const kept: string[] = [];
+    if (skills.some(({ name }) => name === CREATOR_REPLACEMENT)) {
+      const former = this.formerCreatorFile(projectDir);
+      if (former !== undefined) kept.push(former);
+    }
+    const review = skills.find(({ name }) => name === "tmb-review");
+    if (review) {
+      for (const name of FORMER_REVIEWS) {
+        const file = this.formerReviewFile(projectDir, name, review);
+        // Let MarkedFiles report edited files through editedGone.
+        if (file && this.isOurs(file) && !this.isEdited(file)) kept.push(file);
+      }
+    }
+    return kept;
   }
 
   protected override removeRetired(projectDir: string, only: (file: string) => boolean): string[] {
@@ -216,7 +282,8 @@ export class SkillFiles extends MarkedFiles<Skill> {
     const removed = super.remove(projectDir, only);
     for (const main of removed) {
       const folder = path.dirname(main);
-      const knownHashes = retiring && path.basename(folder) === RETIRED_CREATOR ? RELEASED_CREATOR_REFERENCE_HASHES : undefined;
+      const name = path.basename(folder);
+      const knownHashes = !retiring ? undefined : name === RETIRED_CREATOR ? RELEASED_CREATOR_REFERENCE_HASHES : name === "tmb-doc-review" ? DOC_REVIEW_HASHES : undefined;
       for (const ref of references.get(main) ?? []) deleteReference(folder, ref, this.spec.skillFile, knownHashes);
       if (existsSync(folder) && readdirSync(folder).length === 0) rmdirSync(folder);
     }
