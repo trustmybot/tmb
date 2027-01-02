@@ -185,8 +185,8 @@ describe("the subagent on a Claude Code run", () => {
       claudeCode.answerHook("pre-tool-use", JSON.stringify(input), { unattended: false });
     });
     expect(agents()).toEqual(["a0", "a1"]);
-    // The first call of each binds it to its run, so a later call on the other's task changes nothing.
-    expect(withStore((store) => store.unendedRuns().map((run) => store.boundAgentId(run.id)))).toEqual(["a0", "a1"]);
+    // Naming a task binds nothing: only the subagent's start prompt does, which these calls do not give.
+    expect(withStore((store) => store.unendedRuns().map((run) => store.boundAgentId(run.id)))).toEqual([null, null]);
   });
 
   test("is the one of the newest call naming the task since the run began, among decisions of an older tmb and new calls, a stop's left out", () => {

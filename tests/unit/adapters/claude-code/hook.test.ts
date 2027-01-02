@@ -2,7 +2,7 @@
 import { expectRequestsAsCost, workIn } from "../../../lib/model-requests.ts";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
@@ -649,9 +649,18 @@ describe("a worker Claude Code resumes on another task, all its turns in one tra
     wrote(time, answer({ type: "tool_use", id: `t-${id}`, name: "Read", input: {} }));
     wrote(resultAt, { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: `t-${id}`, content: "done" }] } });
   }
-  function nameTask(time: string, task: string): void {
+  const mainTranscript = () => path.join(project, "projects", "-work", "cc-1.jsonl");
+  const ownTranscript = () => path.join(project, "projects", "-work", "cc-1", "subagents", "agent-w-1.jsonl");
+  /** The worker's call naming `task`, as Claude Code raises it: with the main session's transcript, beside which the worker's own lies. */
+  function callNaming(time: string, task: string): void {
     clock(time);
-    expect(preToolUse("mcp__tmb__task_brief", { id: task }, WORKER)).toBe("");
+    expect(preToolUse("mcp__tmb__task_brief", { id: task }, { ...WORKER, transcript_path: mainTranscript() })).toBe("");
+  }
+  function nameTask(time: string, task: string): void {
+    mkdirSync(path.dirname(ownTranscript()), { recursive: true });
+    // Claude Code can be writing the last line.
+    writeFileSync(ownTranscript(), `${lines.join("\n")}\n{"type":"assis`);
+    callNaming(time, task);
   }
   function startOnFirst(): void {
     clock("10:00:00");
@@ -738,6 +747,55 @@ describe("a worker Claude Code resumes on another task, all its turns in one tra
     stop("10:09:00");
     expect(runsOn(first)).toMatchObject([{ outcome: "finished", cost: [{ inputTokens: 10 }], ...reads(1) }]);
     expect(runsOn(second)).toMatchObject([{ outcome: "finished", resumedFrom: runsOn(first)[0]!.id, cost: [{ inputTokens: 3200 }], ...reads(2) }]);
+  });
+
+  describe("whose first call names another task,", () => {
+    function startWorker(time: string, task: string): void {
+      clock(time);
+      expect(preToolUse("Agent", { subagent_type: "worker", prompt: `task_id=${task}` }, { session_id: "cc-1" })).toBe("");
+    }
+    const agentsOn = (task: string) => runsOn(task).map(({ id }) => withStore((store) => store.boundAgentId(id)));
+    let other: string;
+    beforeEach(() => {
+      other = newTask();
+      startWorker("10:00:00", first);
+      startWorker("10:00:01", other);
+      wrote("09:00:00", { type: "attachment", attachment: {} });
+      wrote("10:00:02", { type: "user", message: { role: "user", content: `task_id=${first}\nÜber the whole task` } });
+    });
+
+    test("is bound to its own run by the start prompt in its file, and its next task gets a run", () => {
+      nameTask("10:00:05", other);
+      expect([first, other].map(agentsOn)).toEqual([["w-1"], [null]]);
+      answered("10:04:00", "m1", 10);
+      close("10:05:00", first);
+      nameTask("10:06:00", second);
+      answered("10:07:00", "m2", 3000);
+      close("10:08:00", second);
+      stop("10:09:00");
+      expect(runsOn(first)).toMatchObject([{ outcome: "finished", cost: [{ inputTokens: 10 }] }]);
+      expect(runsOn(second)).toMatchObject([{ outcome: "finished", resumedFrom: runsOn(first)[0]!.id, cost: [{ inputTokens: 3000 }] }]);
+      expect(runsOn(other)).toMatchObject([{ endedAt: null, cost: null }]);
+    });
+
+    test("is bound by no call while its file is missing, and its stop ends its run", () => {
+      callNaming("10:00:05", other);
+      callNaming("10:00:06", first);
+      expect([first, other].map(agentsOn)).toEqual([[null], [null]]);
+      answered("10:04:00", "m1", 10);
+      stop("10:05:00");
+      expect(runsOn(first)).toMatchObject([{ outcome: "stopped", cost: [{ inputTokens: 10 }] }]);
+      expect(runsOn(other)).toMatchObject([{ endedAt: null, cost: null }]);
+    });
+
+    test("has its file read up to the start prompt alone, however long it is", () => {
+      mkdirSync(path.dirname(ownTranscript()), { recursive: true });
+      writeFileSync(ownTranscript(), `${lines.join("\n")}\n`);
+      // Too large to read whole; the added part takes no disk space.
+      truncateSync(ownTranscript(), 2 ** 33);
+      callNaming("10:00:05", other);
+      expect([first, other].map(agentsOn)).toEqual([["w-1"], [null]]);
+    });
   });
 });
 

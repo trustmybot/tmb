@@ -183,7 +183,7 @@ describe("a named start on work that has an open run", () => {
   test("is offered on another host once the planner that opened it is gone, though its worker named its task", () => {
     seedTaskAlone();
     spawn("worker");
-    decide(event({ type: "worker-in-folder", role: "worker", action: project, task: taskId, hostAgentId: AGENT, hostSessionId: EARLIER }));
+    decide(event({ type: "worker-in-folder", role: "worker", action: project, task: taskId, hostAgentId: AGENT, hostSessionId: EARLIER, startPrompt: () => `task_id=${taskId}` }));
     expect(withStore((store) => store.boundAgentId(onlyRun("worker").id))).toBe(AGENT);
     const offered = () => startableSpawns(project, 5, namer, "host-b", "host-b-session").map(({ id }) => id);
     expect(offered()).not.toContain(taskId);

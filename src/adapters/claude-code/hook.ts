@@ -4,7 +4,7 @@ import type { HookRun } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject, leftoversTexts, ownRequests, usageOf, withStartedAgents } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
-import { copiedRequestsOf, startedAgentsOf, type SubagentReading, subagentsOf } from "./subagents.ts";
+import { copiedRequestsOf, startedAgentsOf, startPromptOf, type SubagentReading, subagentsOf } from "./subagents.ts";
 import type { SessionRoute, SessionTranscript, SubagentTranscript } from "./usage.ts";
 import { type HookName, RUN_TOOLS, CHANGE_CLAIM_TOOL, RETIRED_HOOK_NAMES, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
@@ -162,6 +162,7 @@ export class HookTranslator {
    * answers: a record it cannot read or a decision it cannot record must not stop a worker's brief,
    * and task_close's own handler reports a record problem itself. A main session that claimed a
    * worker's run, or was started as the worker with `--agent`, names its task as a worker does; any other main agent's call raises nothing.
+   * Claude Code names a subagent to no start, so the event can read the subagent's start prompt, which says which run is its own.
    */
   private workerInFolder(input: JsonObject, toolName: string, toolInput: JsonObject): string {
     const folder = stringField(input, "cwd");
@@ -169,7 +170,9 @@ export class HookTranslator {
     const role = roleOf(input);
     if ((role !== "worker" && role !== MAIN_AGENT) || folder === undefined || task === undefined) return this.runToolCall(input, toolName);
     const closing = toolName === TASK_CLOSE_TOOL;
-    const answer = (role === MAIN_AGENT ? decideClaimed : decide)({ ...subagentEventOf(input, "worker-in-folder", folder), ...startedAs(input), task: task.toUpperCase(), ...(closing ? { closing } : {}) });
+    const [hostAgentId, mainTranscript] = [hostAgentIdOf(input), stringField(input, "transcript_path")];
+    const startPrompt = hostAgentId === undefined || mainTranscript === undefined ? {} : { startPrompt: () => startPromptOf(mainTranscript, hostAgentId) };
+    const answer = (role === MAIN_AGENT ? decideClaimed : decide)({ ...subagentEventOf(input, "worker-in-folder", folder), ...startedAs(input), task: task.toUpperCase(), ...startPrompt, ...(closing ? { closing } : {}) });
     return closing && answer.decision === "deny" && answer.worktreeOwner !== undefined ? denyOutput(answer) : "";
   }
 

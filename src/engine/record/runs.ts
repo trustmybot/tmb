@@ -17,19 +17,6 @@ import { type Billing, type EffortSource, type StopCause, type UsageSource, Valu
 export type RunUsage = { usageSource: UsageSource; toolCalls?: number | null; tools?: Record<string, ToolUse> | null };
 /** The event data key that marks a subagent named on a run by a bind at its start or its call (bindRunAgent), not by a stop. */
 const BOUND_AT_START = "bound_at_start";
-/** The event data key beside BOUND_AT_START that says a call of the subagent made the bind, and how: one of CALL_BINDS. */
-const BOUND_BY_CALL = "bound_by_call";
-/**
- * `first_call`: the subagent's first call that named a task with a run, which is its own unless its start prompt says otherwise.
- * `opened`: the run was opened for the subagent when it named the task.
- */
-export type CallBind = "first_call" | "opened";
-/** The event data key that names the subagent a run turned out not to be of, which ends the run's naming of it. */
-const RELEASED_AGENT = "released_agent";
-/** SQL for the events that name a subagent on a run, but those before that subagent was released from it. */
-const NAMING_EVENTS = `(SELECT named.* FROM events AS named WHERE named.record_kind = 'run' AND named.type = 'updated' AND json_extract(named.data, '$.${HOST_AGENT_ID}') IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM events AS freed WHERE freed.record_id = named.record_id AND freed.id > named.id
-    AND json_extract(freed.data, '$.${RELEASED_AGENT}') = json_extract(named.data, '$.${HOST_AGENT_ID}')))`;
 /** The event data key that names the subagent a host resumed, on the event that reopened its run. */
 const REOPENED_FOR = "reopened_for";
 /** The event data key that names the start by tmb of the host whose main session a run is bound to (trustmybot/tmb#802). */
@@ -244,6 +231,9 @@ export const NOT_MEASURED: UsageSource = "not_measured";
 /** Whether run `runs` has a reading of its own. One from before a stop named its source shows it by the totals held for it; requests alone may come from the reading of the run that started its agent. */
 const IS_MEASURED = `(coalesce(runs.usage_source, '${NOT_MEASURED}') <> '${NOT_MEASURED}' OR EXISTS (
   SELECT 1 FROM usage_groups JOIN model_requests ON model_requests.group_id = usage_groups.id WHERE usage_groups.run_id = runs.id AND model_requests.total IN ('split', 'unsplit')))`;
+/** Whether run `runs` was reopened after its usage was last told: only a reopening writes an empty end on a run that a stop measured. */
+const WENT_ON_UNMEASURED = `EXISTS (SELECT 1 FROM events AS reopened WHERE reopened.record_id = runs.id AND json_type(reopened.data, '$.ended_at') = 'null'
+  AND reopened.id > (SELECT max(told.id) FROM events AS told WHERE told.record_id = runs.id AND json_extract(told.data, '$.usage_source') IS NOT NULL))`;
 
 /** What a run used, by its requests: none when its reading gave the record no request of its own, null when it has no reading. */
 export const costOfRun = (held: ModelUsage[] | undefined, usageSource: UsageSource | null): ModelUsage[] | null => held ?? (usageSource === null || usageSource === NOT_MEASURED ? null : []);
@@ -526,7 +516,7 @@ export class RunRepository {
     const row = this.log.db
       .query(
         `SELECT runs.* FROM runs WHERE role = ? AND ended_at IS NOT NULL AND id IN (
-           SELECT record_id FROM ${NAMING_EVENTS} WHERE actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
+           SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
          ) ORDER BY started_at DESC, id DESC LIMIT 1`,
       )
       .get(role, host, hostAgentId) as RunRow | null;
@@ -550,7 +540,7 @@ export class RunRepository {
     return this.toRuns(this.log.db
       .query(
         `SELECT runs.* FROM runs WHERE role = ? AND id IN (
-           SELECT record_id FROM ${NAMING_EVENTS} WHERE actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
+           SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
          ) ORDER BY started_at, id`,
       )
       .all(role, host, hostAgentId) as RunRow[]);
@@ -565,7 +555,7 @@ export class RunRepository {
     const row = this.log.db
       .query(
         `SELECT runs.* FROM runs WHERE role = ? AND id IN (
-           SELECT record_id FROM ${NAMING_EVENTS} WHERE actor_host = ?
+           SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ?
              AND json_extract(data, '$.${HOST_AGENT_ID}') = ? AND json_extract(data, '$.${BOUND_AT_START}') = 1
          ) ORDER BY id DESC LIMIT 1`,
       )
@@ -584,8 +574,9 @@ export class RunRepository {
   /** The subagent named by a start binding on this run, if any. */
   boundAgentId(id: string): string | null {
     const row = this.log.db.query(
-      `SELECT json_extract(data, '$.${HOST_AGENT_ID}') AS agent FROM ${NAMING_EVENTS}
-       WHERE record_id = ? AND json_extract(data, '$.${BOUND_AT_START}') = 1 ORDER BY id DESC LIMIT 1`,
+      `SELECT json_extract(data, '$.${HOST_AGENT_ID}') AS agent FROM events
+       WHERE record_kind = 'run' AND record_id = ? AND type = 'updated'
+         AND json_extract(data, '$.${BOUND_AT_START}') = 1 ORDER BY id DESC LIMIT 1`,
     ).get(id) as { agent: string | null } | null;
     return row?.agent ?? null;
   }
@@ -608,7 +599,7 @@ export class RunRepository {
       .query(
         `SELECT runs.* FROM runs WHERE role = ? AND ended_at IS NULL AND session_id IN (SELECT value FROM json_each(?))
            AND json_extract(created_by, '$.kind') = 'agent' AND json_extract(created_by, '$.host') = ?
-           AND id NOT IN (SELECT record_id FROM ${NAMING_EVENTS})
+           AND id NOT IN (SELECT record_id FROM events WHERE record_kind = 'run' AND json_extract(data, '$.${HOST_AGENT_ID}') IS NOT NULL)
          ORDER BY id DESC LIMIT 1`,
       )
       .get(role, JSON.stringify(sessionIds), host) as RunRow | null;
@@ -616,46 +607,16 @@ export class RunRepository {
   }
 
   /**
-   * Names on a run the host's subagent that runs it, when its start or its call comes after the spawn that
+   * Names on an open run the host's subagent that runs it, when its start or its call comes after the spawn that
    * opened the run, so its stop ends that run among several open ones. `startId` names tmb's own start of the
-   * host, when tmb started it, and `options` how; `byCall` says which call of the subagent made the bind, when one did.
+   * host, when tmb started it, and `options` how.
    */
-  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string, options?: StartOptions, byCall?: CallBind): void {
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string, options?: StartOptions): void {
     this.log.transaction(() => {
-      this.log.update(actor, "run", id, {
-        ...this.unchanged(id),
-        [HOST_AGENT_ID]: hostAgentId,
-        [BOUND_AT_START]: true,
-        ...(startId === undefined ? {} : { [START_ID]: startId }),
-        ...(options === undefined ? {} : { [START_OPTIONS]: options }),
-        ...(byCall === undefined ? {} : { [BOUND_BY_CALL]: byCall }),
-      });
+      // An update must set a column; the run is open, so its end stays none.
+      this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true, ...(startId === undefined ? {} : { [START_ID]: startId }), ...(options === undefined ? {} : { [START_OPTIONS]: options }) });
       this.setRunProvider(actor, id, null);
     });
-  }
-
-  /** A column for an event that changes none, as an update must set one: an open run's end, which stays none, else the outcome, as an end would say anew who ended the run. */
-  private unchanged(id: string): { ended_at: null } | { outcome: string | null } {
-    const run = this.getRun(id);
-    return run === null || run.endedAt === null ? { ended_at: null } : { outcome: run.outcome };
-  }
-
-  /** Takes off the run the subagent it names, which its start prompt showed to be another run's. */
-  releaseRunAgent(actor: Actor, id: string, hostAgentId: string): void {
-    this.log.transaction(() => this.log.update(actor, "run", id, { ...this.unchanged(id), [RELEASED_AGENT]: hostAgentId }));
-  }
-
-  /** The subagent the run names, and since when; `byFirstCall` while only that one's first call says so. Null when it names none. */
-  namedAgent(id: string): { hostAgentId: string; at: string; byFirstCall: boolean } | null {
-    const row = this.log.db
-      .query(`SELECT json_extract(data, '$.${HOST_AGENT_ID}') AS agent, at, json_extract(data, '$.${BOUND_BY_CALL}') AS call FROM ${NAMING_EVENTS} WHERE record_id = ? ORDER BY id DESC LIMIT 1`)
-      .get(id) as { agent: string; at: string; call: CallBind | null } | null;
-    return row === null ? null : { hostAgentId: row.agent, at: row.at, byFirstCall: row.call === "first_call" };
-  }
-
-  /** Whether the run was opened for a subagent when it named the run's task, not by a start. */
-  isOpenedByCall(id: string): boolean {
-    return this.log.db.query(`SELECT 1 FROM events WHERE record_id = ? AND json_extract(data, '$.${BOUND_BY_CALL}') = 'opened' LIMIT 1`).get(id) !== null;
   }
 
   spawnName(id: string): string | null {
@@ -664,11 +625,11 @@ export class RunRepository {
     ).get(id)?.name ?? null;
   }
 
-  /** The ended runs that the planner of session `sessionId` started on `host`, whose start named a subagent and whose usage nothing told, each with that subagent, but those that never started; the first started first. */
-  unmeasuredAgentRuns(host: string, sessionId: string): { run: Run; hostAgentId: string }[] {
+  /** The ended runs that the planner of session `sessionId` started on `host`, whose start named a subagent and whose usage nothing told, each with that subagent, but those that never started; the first started first. With `orWentOn`, also those reopened after their usage was last told. */
+  unmeasuredAgentRuns(host: string, sessionId: string, orWentOn = false): { run: Run; hostAgentId: string }[] {
     const rows = this.log.db.query(
       `SELECT * FROM runs WHERE host = ? AND session_id IN (SELECT value FROM json_each(?))
-       AND ended_at IS NOT NULL AND usage_source IS NULL AND NOT ${IS_MEASURED} AND (stop_cause IS NULL OR stop_cause <> 'not_started')
+       AND ended_at IS NOT NULL AND ((usage_source IS NULL AND NOT ${IS_MEASURED})${orWentOn ? ` OR ${WENT_ON_UNMEASURED}` : ""}) AND (stop_cause IS NULL OR stop_cause <> 'not_started')
        ORDER BY started_at, id`,
     ).all(host, JSON.stringify(sessionsOfPlanner(this.log, sessionId))) as RunRow[];
     return this.toRuns(rows).flatMap((run) => {
@@ -682,7 +643,7 @@ export class RunRepository {
     return this.toRuns(this.log.db.query(
       `SELECT runs.* FROM runs WHERE role = ? AND host = ? AND session_id IN (SELECT value FROM json_each(?))
        AND (stop_cause IS NULL OR stop_cause <> 'not_started')
-       AND id NOT IN (SELECT record_id FROM ${NAMING_EVENTS})
+       AND id NOT IN (SELECT record_id FROM events WHERE record_kind = 'run' AND json_extract(data, '$.${HOST_AGENT_ID}') IS NOT NULL)
        ORDER BY id`,
     ).all(role, host, JSON.stringify(sessionsOfPlanner(this.log, sessionId))) as RunRow[]);
   }

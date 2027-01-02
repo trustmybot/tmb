@@ -60,11 +60,11 @@ function startAt(time: string, task: string): Run {
   return runsOn(task).at(-1)!;
 }
 
-/** The subagent names `task` in a tmb tool call. */
+/** The subagent, started for the first task, names `task` in a tmb tool call. */
 function nameAt(time: string, task: string, fields: Partial<TmbEvent> = {}): Decision {
   clock(time);
   const action = withStore((store) => store.getTask(task)!.worktree!);
-  return decide(event({ role: "worker", action, task, hostAgentId: AGENT, hostSessionId: SESSION, ...fields }));
+  return decide(event({ role: "worker", action, task, hostAgentId: AGENT, hostSessionId: SESSION, startPrompt: () => `task_id=${a}`, ...fields }));
 }
 
 /** The task's close, which ends its open runs. */
@@ -185,32 +185,43 @@ const readOther = (since = "", until = "9999") => {
 const stopOther = (time: string, task: string) => stopAt(time, { hostAgentId: OTHER, prompt: `task_id=${task}`, ...readOther(), readPart: readOther });
 const tokensOn = (task: string) => runsOn(task).map((run) => [run.outcome, run.cost?.[0]?.outputTokens]);
 
-describe("the run of a worker subagent is the one its first call names,", () => {
+const boundTo = (run: Run) => withStore((store) => store.boundAgentId(run.id));
+
+describe("the run of a worker subagent is the one on the task its start prompt names,", () => {
   let c: string;
+  let asOther: Partial<TmbEvent>;
   beforeEach(() => {
     others = [];
     c = openTaskInFolder(PLANNER);
+    asOther = { hostAgentId: OTHER, startPrompt: () => `task_id=${c}` };
   });
 
-  test("so reading the brief of a parallel worker's task ties it to no other, and its next task gets a run", () => {
+  test("whatever task its first call names, so its next task gets a run that resumes its own", () => {
     const first = startAt("10:00:00", a);
     const parallel = startAt("10:00:01", c);
-    nameAt("10:00:02", a);
-    expect([first, parallel].map(({ id }) => withStore((store) => store.boundAgentId(id)))).toEqual([AGENT, null]);
-    nameAt("10:01:00", c);
-    nameAt("10:01:01", c, { hostAgentId: OTHER });
-    expect(withStore((store) => store.boundAgentId(parallel.id))).toBe(OTHER);
+    expect(nameAt("10:00:02", c).reason).toStartWith(`worker run ${first.id} bound to the subagent ${AGENT}, whose start prompt names its task; `);
+    expect([first, parallel].map(boundTo)).toEqual([AGENT, null]);
+    nameAt("10:01:00", a, asOther);
+    expect(boundTo(parallel)).toBe(OTHER);
     requests.push(["10:04:00", 10]);
     others.push(["10:04:30", 400]);
     closeAt("10:05:00", a);
-    closeAt("10:05:01", c);
     nameAt("10:06:00", b);
     requests.push(["10:07:00", 7]);
     closeAt("10:08:00", b);
     stopAt("10:09:00");
+    expect(runOf(parallel.id)).toMatchObject({ endedAt: null, cost: null });
+    closeAt("10:09:10", c);
     stopOther("10:09:30", c);
     expect([a, b, c].map(tokensOn)).toEqual([[["finished", 10]], [["finished", 7]], [["finished", 400]]]);
     expect(runsOn(b)[0]!.resumedFrom).toBe(first.id);
+  });
+
+  test("also when its first call is a close refused from inside its own worktree", () => {
+    const first = startAt("10:00:00", a);
+    const folder = withStore((store) => store.getTask(a)!.worktree!);
+    expect(nameAt("10:00:02", c, { action: folder, closing: true })).toMatchObject({ decision: "deny", worktreeOwner: a });
+    expect(boundTo(first)).toBe(AGENT);
   });
 
   test("so naming its task again after the close, with its brief or another close, changes nothing", () => {
@@ -229,69 +240,98 @@ describe("the run of a worker subagent is the one its first call names,", () => 
     expect(runsOn(b)[0]!.resumedFrom).toBe(first.id);
   });
 
-  test("but one that names a parallel worker's task first still ends its own run, and leaves that one", () => {
-    const first = startAt("10:00:00", a);
+  test("and the prompt is read only while no run names the subagent", () => {
+    startAt("10:00:00", a);
+    let reads = 0;
+    const startPrompt = (prompt: string | null) => () => ((reads += 1), prompt);
+    nameAt("10:00:01", a, { startPrompt: startPrompt(null) });
+    nameAt("10:00:02", a, { startPrompt: startPrompt(`task_id=${a}`) });
+    expect(reads).toBe(2);
+    nameAt("10:00:03", a, { startPrompt: startPrompt(`task_id=${a}`) });
+    nameAt("10:00:04", c, { startPrompt: startPrompt(`task_id=${a}`) });
+    expect(reads).toBe(2);
+  });
+
+  test("but not a run of another planner's conversation, or one that names another subagent", () => {
+    const run = startAt("10:00:00", a);
+    nameAt("10:00:01", a, { hostSessionId: "another-session" });
+    expect(boundTo(run)).toBeNull();
+    nameAt("10:00:02", a);
+    nameAt("10:00:03", a, { hostAgentId: OTHER });
+    expect(boundTo(run)).toBe(AGENT);
+  });
+
+  test.each([["the host gives none", undefined], ["its file does not hold it", () => null], ["it names no task", () => "look around"]])("and with no such prompt, as %s, no call binds a run, and the stop gives the first run all", (_, startPrompt) => {
+    const run = startAt("10:00:00", a);
     const parallel = startAt("10:00:01", c);
-    nameAt("10:00:02", c);
-    nameAt("10:00:03", a);
-    nameAt("10:00:04", c, { hostAgentId: OTHER });
+    for (const [time, task] of [["10:00:02", c], ["10:00:03", a]] as const) expect(nameAt(time, task, { startPrompt }).decision).toBe("allow");
+    expect([run, parallel].map(boundTo)).toEqual([null, null]);
     requests.push(["10:04:00", 10]);
-    others.push(["10:04:30", 400]);
-    expect(stopAt("10:05:00").reason).toBe(`worker run ${first.id} ended, stopped`);
-    expect(runOf(parallel.id)).toMatchObject({ endedAt: null, cost: null });
-    expect(stopOther("10:06:00", c).reason).toBe(`worker run ${parallel.id} ended, stopped`);
-    expect([a, c].map(tokensOn)).toEqual([[["stopped", 10]], [["stopped", 400]]]);
-    nameAt("10:10:00", a);
-    expect(runOf(first.id).endedAt).toBeNull();
-    expect(runOf(parallel.id).endedAt).not.toBeNull();
+    closeAt("10:05:00", a);
+    expect(nameAt("10:06:00", b, { startPrompt }).decision).toBe("allow");
+    requests.push(["10:07:00", 7]);
+    stopAt("10:09:00");
+    expect([a, b, c].map(tokensOn)).toEqual([[["finished", 17]], [], [[null, undefined]]]);
   });
 });
 
-/** Every order of two workers' steps that keeps each one's own in order. */
-function interleaved<T>(one: readonly T[], two: readonly T[]): T[][] {
-  if (one.length === 0) return [[...two]];
-  if (two.length === 0) return [[...one]];
-  return [...interleaved(one.slice(1), two).map((rest) => [one[0]!, ...rest]), ...interleaved(one, two.slice(1)).map((rest) => [two[0]!, ...rest])];
+/** `count` orders of two workers' steps that keep each one's own in order, the same at every run. */
+function sampledOrders<T>(one: readonly T[], two: readonly T[], count: number): T[][] {
+  let seed = 7;
+  const random = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+  return Array.from({ length: count }, () => {
+    const left: [T[], T[]] = [[...one], [...two]];
+    const order: T[] = [];
+    while (left[0].length + left[1].length > 0) order.push(left[random(left[0].length + left[1].length) < left[0].length ? 0 : 1].shift()!);
+    return order;
+  });
 }
 
-describe("two parallel workers, in any order of their calls, closes and stops,", () => {
-  type Step = { agent: string; does: "name" | "work" | "close" | "stop"; task?: string };
-  /** What a worker does on its task `own`, which reads the brief of `read` before or after its own. */
-  const steps = (agent: string, own: string, read: string | null, isFirst: boolean): Step[] => [
-    ...(read !== null && isFirst ? [{ agent, does: "name" as const, task: read }] : []),
-    { agent, does: "name", task: own },
-    ...(read !== null && !isFirst ? [{ agent, does: "name" as const, task: read }] : []),
-    { agent, does: "work" },
-    { agent, does: "close", task: own },
-    { agent, does: "stop", task: own },
-  ];
+describe("two parallel workers that each go on to a second task, in any order of their calls, closes and stops,", () => {
+  type Step = { agent: string; does: "name" | "work" | "close" | "stop"; task: string };
+  type Way = { readsFirst: boolean; stopsBetween: boolean };
+  /** What a worker started for `own` does, which reads the brief of `read` before or after its own and then goes on to `next`. */
+  const steps = (agent: string, own: string, read: string, next: string, { readsFirst, stopsBetween }: Way): Step[] => {
+    const step = (does: Step["does"], task: string): Step => ({ agent, does, task });
+    const briefs = [step("name", own), step("name", read)];
+    return [
+      ...(readsFirst ? briefs.toReversed() : briefs),
+      step("work", own), step("close", own), step("name", own),
+      ...(stopsBetween ? [step("stop", own)] : []),
+      step("name", next), step("work", next), step("close", next), step("stop", own),
+    ];
+  };
 
   test.each([
-    ["each reading its own brief first, then the other's", false, false],
-    ["the first reading the other's brief first", true, false],
-    ["each reading the other's brief first", true, true],
-  ])("%s, have each token on their own run alone and both runs ended", (_, oneFirst, twoFirst) => {
-    // Every ninth of the 252 orders, as each order is two runs' whole lives.
-    const orders = interleaved(steps(AGENT, "a", "c", oneFirst), steps(OTHER, "c", "a", twoFirst)).filter((_order, i) => i % 9 === 0);
-    expect(orders).toHaveLength(28);
-    for (const [n, order] of orders.entries()) {
+    ["each reading its own brief first, with no stop between", { readsFirst: false, stopsBetween: false }, { readsFirst: false, stopsBetween: false }],
+    ["the first reading the other's brief first, with no stop between", { readsFirst: true, stopsBetween: false }, { readsFirst: false, stopsBetween: false }],
+    ["each reading the other's brief first, with no stop between", { readsFirst: true, stopsBetween: false }, { readsFirst: true, stopsBetween: false }],
+    ["each reading the other's brief first, with a stop between", { readsFirst: true, stopsBetween: true }, { readsFirst: true, stopsBetween: true }],
+  ])("%s, have each token on its own task's run alone", (_, one, two) => {
+    for (const [n, order] of sampledOrders(steps(AGENT, "a", "c", "b", one), steps(OTHER, "c", "a", "d", two), 15).entries()) {
       idPrefix = `m${n}`;
-      const tasks: Record<string, string> = { a: openTaskInFolder(PLANNER), c: openTaskInFolder(PLANNER) };
+      const tasks = Object.fromEntries(["a", "b", "c", "d"].map((name) => [name, openTaskInFolder(PLANNER)])) as Record<string, string>;
       requests = [];
       others = [];
       startAt("10:00:00", tasks.a!);
       startAt("10:00:01", tasks.c!);
-      const agents: Record<string, string> = { [AGENT]: `${AGENT}-${tasks.a}`, [OTHER]: `${OTHER}-${tasks.c}` };
+      const tokensOf: Record<string, number> = { a: 10, b: 7, c: 400, d: 3000 };
       order.forEach(({ agent, does, task }, i) => {
         const time = `10:${String(i + 1).padStart(2, "0")}:00`;
-        const named = task === undefined ? "" : tasks[task]!;
-        if (does === "name") nameAt(time, named, { hostAgentId: agents[agent] });
-        else if (does === "close") closeAt(time, named);
-        else if (does === "work") (agent === AGENT ? requests : others).push([time, agent === AGENT ? 10 : 400]);
-        else if (agent === AGENT) stopAt(time, { hostAgentId: agents[agent], prompt: `task_id=${named}` });
-        else stopAt(time, { hostAgentId: agents[agent], prompt: `task_id=${named}`, ...readOther(), readPart: readOther });
+        const isFirst = agent === AGENT;
+        const own = { hostAgentId: `${agent}-${n}`, startPrompt: () => `task_id=${tasks[isFirst ? "a" : "c"]}` };
+        if (does === "name") nameAt(time, tasks[task]!, own);
+        else if (does === "close") closeAt(time, tasks[task]!);
+        else if (does === "work") (isFirst ? requests : others).push([time, tokensOf[task]!]);
+        else stopAt(time, { hostAgentId: own.hostAgentId, prompt: own.startPrompt(), ...(isFirst ? {} : { ...readOther(), readPart: readOther }) });
       });
-      expect({ order, held: [tasks.a!, tasks.c!].map(tokensOn) }).toEqual({ order, held: [[["finished", 10]], [["finished", 400]]] });
+      const held = Object.fromEntries(Object.entries(tasks).map(([name, id]) => [name, tokensOn(id)]));
+      const resumed = ["a", "b", "c", "d"].map((name) => runsOn(tasks[name]!)[0]?.resumedFrom);
+      expect({ order, held, resumed }).toEqual({
+        order,
+        held: Object.fromEntries(Object.entries(tokensOf).map(([name, tokens]) => [name, [["finished", tokens]]])),
+        resumed: [null, runsOn(tasks.a!)[0]!.id, null, runsOn(tasks.c!)[0]!.id],
+      });
     }
   });
 });
@@ -360,7 +400,7 @@ describe("the end of the host's process while a worker works on another task", (
     expect(runOf(first.id)).toEqual(first);
   });
 
-  test("gives each of two parallel workers its own run, when the first one named the other's task first", () => {
+  test("gives each of two parallel workers its own run, when the first one named the other's task first and the other none", () => {
     const c = openTaskInFolder(PLANNER);
     startAt("10:00:00", a);
     startAt("10:00:01", c);
@@ -372,6 +412,30 @@ describe("the end of the host's process while a worker works on another task", (
     const subagents = () => files.map(([hostAgentId, task, read]) => ({ hostAgentId, role: "worker", endedAt: null, start: () => ({ prompt: `task_id=${task}`, at: at("10:00:02") }), read }));
     handleEvent({ type: "session-end", projectDir: project, host: "host-a", hostSessionId: SESSION, subagents, read: () => ({ cost: null }) } as Parameters<typeof handleEvent>[0]);
     expect([a, c].map(tokensOn)).toEqual([[["stopped", 10]], [["stopped", 400]]]);
+  });
+
+  test("measures a run that its task's close had ended, when no stop came and no run is open", () => {
+    const run = startAt("10:00:00", a);
+    nameAt("10:00:01", a);
+    requests.push(["10:04:00", 10]);
+    closeAt("10:05:00", a);
+    requests.push(["10:05:30", 2]);
+    endProcess("10:06:00", null);
+    expect(runOf(run.id)).toMatchObject({ outcome: "finished", stopCause: null, cost: [usage(12, "10:05:30")], toolCalls: 2 });
+    endProcess("10:07:00", null);
+    expect(tokensOn(a)).toEqual([["finished", 12]]);
+  });
+
+  test("measures what a worker did between its resume and its task's close, when no stop came after that", () => {
+    startAt("10:00:00", a);
+    nameAt("10:00:01", a);
+    requests.push(["10:04:00", 10]);
+    stopAt("10:05:00");
+    nameAt("10:10:00", a);
+    requests.push(["10:11:00", 7]);
+    closeAt("10:12:00", a);
+    endProcess("10:13:00", null);
+    expect(tokensOn(a)).toEqual([["finished", 17]]);
   });
 
   test("measures the first run too when no stop came between", () => {
@@ -425,7 +489,7 @@ describe("no run opens, and the call is allowed,", () => {
 
   test("when the subagent has no run, or one of another planner's conversation", () => {
     workedOnA();
-    allowed(nameAt("10:10:00", b, { hostAgentId: "agent-z" }));
+    allowed(nameAt("10:10:00", b, { hostAgentId: "agent-z", startPrompt: undefined }));
     allowed(nameAt("10:10:00", b, { hostSessionId: "another-session" }));
     allowed(nameAt("10:10:00", b, { hostAgentId: undefined }));
     expect(runsOn(b)).toEqual([]);
@@ -453,8 +517,9 @@ describe("no run opens, and the call is allowed,", () => {
     workedOnA();
     const c = openTaskInFolder(PLANNER);
     startAt("10:09:00", c);
-    nameAt("10:09:30", a, { hostAgentId: "agent-c" });
-    allowed(nameAt("10:10:00", b, { hostAgentId: "agent-c" }));
+    const asThird = { hostAgentId: "agent-c", startPrompt: () => `task_id=${c}` };
+    nameAt("10:09:30", a, asThird);
+    allowed(nameAt("10:10:00", b, asThird));
     expect(runsOn(b)).toEqual([]);
   });
 });
