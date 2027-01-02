@@ -161,6 +161,41 @@ for (const live of ["weekly", "five_hour"] as const) {
   const key = live === "weekly" ? "seven_day" : live;
   const sibling = live === "weekly" ? "five_hour" : "weekly";
   const other = sibling === "weekly" ? "seven_day" : sibling;
+  for (const delayed of [false, true]) {
+    test(`overlapping ${live} peaks expire independently (delayed=${delayed})`, async () => {
+      const now = (resets - 600) * 1000;
+      const report = (used_percentage: number, offset: number, name: string = key) =>
+        JSON.stringify({ rate_limits: { [name]: { used_percentage, resets_at: resets + offset } } });
+      setSystemTime(new Date(now));
+      await source.recordSnapshot(report(99, 0), env, async () => auth);
+      setSystemTime(new Date(now + 10));
+      const gate = Promise.withResolvers<typeof auth>();
+      const pending = source.recordSnapshot(report(1, 1), env, () => gate.promise);
+      setSystemTime(new Date(now + 20));
+      await source.recordSnapshot(report(1, 4, other), env, async () => auth);
+      if (!delayed) {
+        gate.resolve(auth);
+        await pending;
+      }
+      setSystemTime(new Date(now + 30));
+      await source.recordSnapshot(report(90, 0), env, async () => auth);
+      gate.resolve(auth);
+      await pending;
+      const read = () => source.readSnapshot(env, async () => auth);
+      expect((await read())[live]?.used).toBe(99);
+      expect((await read()).observedAt).toBe(now + 20);
+      for (const [used, offset] of [[70, 2], [91, 1], [10, 2], [3, 0]] as const) {
+        await source.recordSnapshot(report(used, offset), env, async () => auth);
+      }
+      expect((await read())[live]?.used).toBe(99);
+      setSystemTime(new Date(resets * 1000));
+      expect((await read())[live]?.used).toBe(91);
+      setSystemTime(new Date((resets + 1) * 1000));
+      expect((await read())[live]?.used).toBe(70);
+      setSystemTime(new Date((resets + 2) * 1000));
+      expect((await read())[live]).toBeUndefined();
+    });
+  }
   for (const changedReset of [false, true]) {
     test(`all publication orders merge partial ${live} observations (changedReset=${changedReset})`, async () => {
       const now = Date.now();
@@ -183,9 +218,9 @@ for (const live of ["weekly", "five_hour"] as const) {
           await write.done;
         }
         const quota = await source.readSnapshot(env, async () => auth);
-        expect(quota[live]?.used).toBe(90);
-        expect(quota[live]?.resetAt).toBe((resets + Number(changedReset)) * 1000);
-        expect(quota[sibling]?.used).toBe(1);
+        expect(quota[live]?.used).toBe(changedReset ? 99 : 90);
+        expect(quota[live]?.resetAt).toBe(resets * 1000);
+        expect(quota[sibling]?.used).toBe(98);
         expect(quota.observedAt).toBe(now + 10);
         setSystemTime(new Date(now + 30));
         await source.recordSnapshot(JSON.stringify({ rate_limits: reports[1] }), env, async () => auth);
@@ -195,6 +230,38 @@ for (const live of ["weekly", "five_hour"] as const) {
     });
   }
 }
+
+test("overflow blocks both windows until the last conflicting reset without extending to new resets", async () => {
+  setSystemTime(new Date((resets - 600) * 1000));
+  const read = () => source.readSnapshot(env, async () => auth);
+  for (let index = 0; index < 18; index++) {
+    const reading = { used_percentage: 1.2345678901234567, resets_at: resets + index };
+    await source.recordSnapshot(JSON.stringify({ rate_limits: { five_hour: reading, seven_day: reading } }), env, async () => auth);
+    const quota = await read();
+    expect(quota.five_hour?.used).toBe(index < 16 ? reading.used_percentage : 100);
+    expect(quota.weekly?.used).toBe(quota.five_hour?.used);
+  }
+  setSystemTime(new Date((resets + 16) * 1000));
+  expect((await read()).weekly?.resetAt).toBe((resets + 17) * 1000);
+  expect((await read()).five_hour?.used).toBeLessThan(2);
+});
+
+test("a damaged reset cannot erase a valid peak or refresh its timestamp", async () => {
+  const now = (resets - 600) * 1000;
+  setSystemTime(new Date(now));
+  await source.recordSnapshot(status, env, async () => auth);
+  const file = path.join(home, ".tmb-quota", "claude-code.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  saved.weekly = [saved.weekly, { ...saved.weekly, observedAt: now + 10, used: 100, token: "private" }];
+  writeFileSync(file, JSON.stringify(saved));
+  await expect(source.readSnapshot(env, async () => auth)).rejects.toThrow("Invalid window time");
+  setSystemTime(new Date(now + 20));
+  await source.recordSnapshot(JSON.stringify({ rate_limits: { five_hour: JSON.parse(status).rate_limits.five_hour } }), env, async () => auth);
+  const quota = await source.readSnapshot(env, async () => auth);
+  expect(quota.weekly?.used).toBe(42.5);
+  expect(quota.observedAt).toBe(now);
+  expect(readFileSync(file, "utf8")).not.toContain("private");
+});
 
 for (const reverse of [false, true]) {
   test(`simultaneous reports retain each cap (reverse=${reverse})`, async () => {

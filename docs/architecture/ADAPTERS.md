@@ -334,7 +334,7 @@ printf '%s' "$input" | tmb role quota claude-code
 printf '%s' "$input" | my-status-line
 ```
 
-The recorder prints nothing on success. It saves normalized usage, observation times, source and an account fingerprint under `~/.tmb-quota`. It leaves host settings alone. After switching accounts or reaching a reset, refresh the status line. Claude keeps the highest reported usage for each live reset on the same account. A partial report leaves the other window’s timestamp unchanged. Expired windows drop out independently. A required window must still be present.
+The recorder prints nothing on success. It saves normalized usage, observation times, source and an account fingerprint under `~/.tmb-quota`. It leaves host settings alone. After switching accounts or reaching a reset, refresh the status line. Claude keeps the highest reported usage for each live reset on the same account. When reset times overlap, routing uses the highest live percentage and its reset time, choosing the later reset on a tie. Each window’s freshness comes from its newest live observation. If more than 16 resets overlap in one window, Claude records 100% usage through the latest of those resets to keep the file bounded. This can delay a downward correction until that reset. A partial report leaves the other window’s timestamp unchanged. Expired windows drop out independently. A required window must still be present.
 
 Dispatch rechecks Claude’s file after all host probes finish. It rejects future readings and readings older than five minutes. Both hosts can report usage late. Receipt times cannot reveal spending the host has yet to report, so concurrent starts can still exceed a cap. Refresh usage before retrying.
 
