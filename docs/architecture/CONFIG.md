@@ -470,6 +470,10 @@ work_balancer.limits.codex.weekly = 90
 work_balancer.limits.claude-code.weekly = 85
 ```
 
+With balancing enabled, worker and reviewer briefs give a `tmb role start` command even on the planner’s host. The `auto` host in a brief means the command chooses at launch. It considers the hosts in `host_roles` and uses each host’s own role model, effort and range. The planner stays where it is. Existing `role_hosts` preferences for those two roles stay on disk and resume when you remove the setting. Explicit `false` restricts workers and reviewers to the planner’s host. A command that cannot identify that host among multiple planners refuses to start. With balancing off and no limits, an ordinary same-host brief can still offer a native start.
+
+A configured limit blocks launches **at or above** that percentage, even with balancing off. A pinned host, panel reviewer or resumed conversation must pass the same checks and cannot move to another account to escape a cap. Created roles keep their assigned host. See [subscription launches](ADAPTERS.md#subscription-launches) for sign-in, usage sources and the limits of this check.
+
 ### `role_models`
 
 - **Type:** One `[role_models.<host>]` table per host, each role: model, effort, range, server or billing. The `model` string is required. API billing can also set `max_usd`.

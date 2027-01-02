@@ -1,6 +1,6 @@
 // `tmb role`: list each role's permissions in this project, grant or revoke one, and start a role on its own host.
 import { parseArgs } from "node:util";
-import { HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
+import { quotaRecorderHost, recordClaudeQuota, HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
 import { API_BILLING, DEFAULT_MAX_USD, type RoleChangeResult, type RoleContinueRequest, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, runningName, type Store, WORKER } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { type RoleStartPorts, type RoleStartPrices, RoleStarter } from "./role-start.ts";
@@ -94,7 +94,7 @@ export class RoleCommand extends RecordCommand {
   readonly name = "role";
   readonly summary = "List, grant and revoke each role's permissions, or start a role on its own host";
   readonly listing = listed("Project");
-  override readonly actions = ["list", "grant", "revoke", "start"] as const;
+  override readonly actions = ["list", "grant", "revoke", "start", "quota"] as const;
 
   constructor(
     context: RecordContext,
@@ -113,6 +113,8 @@ export class RoleCommand extends RecordCommand {
                             Give a role a permission (the user only, on a terminal)
   tmb role revoke <role> <permission>
                             Take a permission away from a role (the user only, on a terminal)
+  tmb role quota ${quotaRecorderHost}
+                            Record subscription usage from status line JSON on stdin
   tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>] [--model <model>] [--effort <effort>] [--server <url>]
                             [--billing api] [--max-usd <amount>]
                             Run a role on the host --host or role_hosts names for it, in the folder
@@ -168,6 +170,13 @@ ${JSON_NOTE}`;
 
   override async run(args: readonly string[]): Promise<number> {
     const [action, ...rest] = args;
+    if (action === "quota") {
+      if (rest.length !== 1 || rest[0] !== quotaRecorderHost || this.ports.stdin.isTTY) {
+        throw new UsageError(`Pipe status line JSON to tmb role quota ${quotaRecorderHost}`);
+      }
+      await recordClaudeQuota(await this.ports.readStdin(), this.ports.env);
+      return 0;
+    }
     if (action !== "start") return super.run(args);
     const asked = startRequest(rest);
     const starter = new RoleStarter(this.context.output, this.adapters, this.ports, this.prices);

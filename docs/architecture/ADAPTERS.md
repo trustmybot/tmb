@@ -321,6 +321,25 @@ Why this way:
 - **It uses what the host already does well:** parallel subagents, a model and effort per role, isolation in worktrees that link the project's shared folders, and permission prompts shown to the user.
 - **It works wherever the host runs.** Claude Code fires the same events in its command line and in its desktop app. Planned: tmb's own desktop program (trustmybot/tmb#79).
 
+## Subscription launches
+
+When [work_balancer](CONFIG.md#work_balancer) is configured, `tmb role start` checks subscriptions before starting subagents. Sign in with the host’s subscription and remove API key or provider overrides from the launch environment. Local servers, API billing, unverified accounts and hosts without a quota source cannot take these launches. Leave the setting unset for previous routing and billing behavior.
+
+- **Codex** must be on PATH with ChatGPT sign-in. Its app server supplies account and rate limit readings.
+- **Claude Code** must be on PATH with first-party subscription sign-in. To opt in, have the Claude Code status line pipe its JSON to `tmb role quota claude-code`. With an existing status line, keep its display command and send a copy to the recorder. For example, a shell wrapper can use the following lines, replacing `my-status-line` with the existing command.
+
+```sh
+input=$(cat)
+printf '%s' "$input" | tmb role quota claude-code
+printf '%s' "$input" | my-status-line
+```
+
+The recorder prints nothing on success. It saves normalized usage, a timestamp, source and an account fingerprint under `~/.tmb-quota`. It leaves host settings alone. After switching accounts or reaching a reset, refresh the status line. A reading more than five minutes old, from the future, without a required window or with an expired window cannot authorize a start.
+
+For each reported window, subtract the used percentage from the configured cap or 100. The highest minimum across windows wins. Ties favor the least recently started host for that role, then host ID. The command reports the choice, sources, times and exclusions on stderr. The run record identifies the actual host. If all routes fail, check the reported reason and refresh usage after the indicated reset. Each window resets independently.
+
+Every dispatch reads again, including retries. A larger subscription can take more work as its percentage falls more slowly. TMB cannot infer task counts from a plan name. Concurrent starts may see the same reading and both proceed below a cap. This check neither reserves future usage nor stops active work. It covers TMB-managed starts. A native agent launched independently by the host is outside this check.
+
 ## A worker or reviewer on another host
 
 **The planner runs one tmb command in its own shell; tmb starts the other host for that role, and records that host's main session, and what the host reports of it, as the run (trustmybot/tmb#802).** Another mix is a host set up as the project's reviewer ([CONFIG.md](CONFIG.md#host_roles)).
