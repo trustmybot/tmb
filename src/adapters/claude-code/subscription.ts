@@ -12,46 +12,61 @@ const MAX_WINDOW_PEAKS = 16;
 const MAX_SESSION_STATES = 128;
 const MAX_STATE_AGE_MS = 8 * 24 * 60 * 60 * 1000;
 const MAX_STATE_FILE_BYTES = MAX_SESSION_STATES * 256 + 2;
-type Peak = QuotaWindow & { observedAt: number };
+// Store the earliest and latest resets in seconds to keep the snapshot small.
+type ResetSpan = [first: number, last: number];
+type Peak = QuotaWindow & { observedAt: number; span?: ResetSpan };
 type Snapshot = Pick<SubscriptionQuota, "account" | "source" | "observedAt"> &
-  { receivedAt: number } & Record<typeof windows[number], Map<number, Peak>>;
+  { receivedAt: number } & Record<typeof windows[number], Peak[]>;
 type ReportState = { total: number | null; observedAt: number } & Partial<Record<typeof windows[number], number>>;
 
 function isApiDuration(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
-function mergePeaks(readings: Peak[]): Map<number, Peak> {
+function mergePeaks(readings: Peak[]): Peak[] {
   readings.sort((a, b) => a.resetAt - b.resetAt);
   while (readings.length > 1) {
-    let closest = 0;
-    let gap = Infinity;
-    for (let i = 0; i + 1 < readings.length; i++) {
-      const distance = readings[i + 1]!.resetAt - readings[i]!.resetAt;
-      if (distance < gap) {
-        closest = i;
-        gap = distance;
+    let pair: { first: number; second: number; gap: number; span: ResetSpan; sameWindow: boolean } | undefined;
+    for (let first = 0; first < readings.length; first++) {
+      const a = readings[first]!;
+      const [aFirst, aLast] = a.span ?? [a.resetAt / 1000, a.resetAt / 1000];
+      // Overlapping spans can put an incompatible peak between two compatible ones.
+      for (let second = first + 1; second < readings.length; second++) {
+        const b = readings[second]!;
+        const gap = b.resetAt - a.resetAt;
+        if (gap > RESET_TOLERANCE_MS && second > first + 1) break;
+        const [bFirst, bLast] = b.span ?? [b.resetAt / 1000, b.resetAt / 1000];
+        const span: ResetSpan = [Math.min(aFirst, bFirst), Math.max(aLast, bLast)];
+        const sameWindow = (span[1] - span[0]) * 1000 <= RESET_TOLERANCE_MS;
+        if (!sameWindow && (second !== first + 1 || readings.length <= MAX_WINDOW_PEAKS)) continue;
+        if (!pair || (sameWindow && !pair.sameWindow) || (sameWindow === pair.sameWindow && gap < pair.gap)) {
+          pair = { first, second, gap, span, sameWindow };
+        }
       }
     }
-    const sameWindow = gap <= RESET_TOLERANCE_MS;
-    if (!sameWindow && readings.length <= MAX_WINDOW_PEAKS) break;
-    const earlier = readings[closest]!;
-    const later = readings[closest + 1]!;
-    readings.splice(closest, 2, {
+    if (!pair) break;
+    const { first, second, span, sameWindow } = pair;
+    const earlier = readings[first]!;
+    const later = readings[second]!;
+    // For distinct windows, keep both caps live through the later reset.
+    const keepEarlier = sameWindow && earlier.used > later.used;
+    readings[keepEarlier ? first : second] = {
       used: Math.max(earlier.used, later.used),
-      // For distinct windows, keep both caps live through the later reset.
-      resetAt: sameWindow && earlier.used > later.used ? earlier.resetAt : later.resetAt,
+      resetAt: keepEarlier ? earlier.resetAt : later.resetAt,
       observedAt: Math.max(earlier.observedAt, later.observedAt),
-    });
+      ...(span[0] !== span[1] && { span }),
+    };
+    readings.splice(keepEarlier ? second : first, 1);
   }
-  return new Map(readings.map(peak => [peak.resetAt, peak]));
+  return readings;
 }
 
-function storedWindows(peaks: Map<number, Peak>, observedAt: number) {
-  const readings = [...peaks.values()];
+function storedWindows(readings: Peak[], observedAt: number) {
   if (readings.length > 1) return readings;
   const only = readings[0];
-  return only?.observedAt === observedAt ? { used: only.used, resetAt: only.resetAt } : only;
+  if (only?.observedAt !== observedAt) return only;
+  const { used, resetAt, span } = only;
+  return { used, resetAt, span };
 }
 
 export function statusLineSource(command: string, overrides: readonly string[]) {
@@ -88,7 +103,7 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     const now = Date.now();
     if (!isObject(input) || !Number.isSafeInteger(observedAt) || observedAt <= 0 ||
         !Number.isSafeInteger(receivedAt) || receivedAt < observedAt || receivedAt > now) throw new Error("Invalid observation");
-    const quota: Snapshot = { account, source: "claude-code statusLine", observedAt, receivedAt, five_hour: new Map(), weekly: new Map() };
+    const quota: Snapshot = { account, source: "claude-code statusLine", observedAt, receivedAt, five_hour: [], weekly: [] };
     for (const key of windows) {
       const value = input[!stored && key === "weekly" ? "seven_day" : key];
       if (value == null) continue;
@@ -105,7 +120,13 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
           if (stored && Number(window.resetAt) <= at) throw new Error("Invalid reset time");
           const receipt = stored ? Math.min(receivedAt, Number(window.resetAt) - 1) : receivedAt;
           const checked = quotaWindow(stored ? window.used : window.used_percentage, seconds, key === "weekly" ? 10080 : 300, receipt);
-          if (!stored || checked.resetAt > now) peaks.push({ ...checked, observedAt: at });
+          const span = stored ? window.span : undefined;
+          if (span !== undefined && (!Array.isArray(span) || span.length !== 2 ||
+              !span.every(value => Number.isSafeInteger(value) && value > 0) ||
+              span[0] > checked.resetAt / 1000 || span[1] < checked.resetAt / 1000 || span[0] === span[1])) {
+            throw new Error("Invalid reset span");
+          }
+          if (!stored || checked.resetAt > now) peaks.push({ ...checked, observedAt: at, span: span as ResetSpan | undefined });
         } catch (error) {
           if (!repair) throw error;
           // A corrupt sibling must neither erase a valid peak nor block a replacement.
@@ -113,7 +134,7 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
       }
       quota[key] = mergePeaks(peaks);
     }
-    if (!quota.five_hour.size && !quota.weekly.size) throw new Error("Missing quota");
+    if (!quota.five_hour.length && !quota.weekly.length) throw new Error("Missing quota");
     return quota;
   }
 
@@ -177,7 +198,7 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     const apiDuration = isObject(input.cost) ? input.cost.total_api_duration_ms : undefined;
     const total = typeof input.session_id === "string" && input.session_id.trim() && isApiDuration(apiDuration) ? apiDuration : null;
     const reportIdentity = total === null
-      ? ["readings", windows.map(key => [...quota[key].values()].map(({ used, resetAt }) => [used, resetAt]))]
+      ? ["readings", windows.map(key => quota[key].map(({ used, resetAt }) => [used, resetAt]))]
       : ["session", input.session_id];
     const key = createHash("sha256").update(JSON.stringify([quota.account, reportIdentity])).digest("hex");
     const prior = states.get(key);
@@ -188,29 +209,46 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
       // On recovery the snapshot can still date readings it already holds.
       if (!saved && previous?.account === quota.account) {
         for (const window of windows) {
-          for (const peak of quota[window].values()) {
-            const old = previous[window].get(peak.resetAt);
-            if (old?.used === peak.used && old.observedAt < state.observedAt) state[window] = old.observedAt;
+          for (const peak of quota[window]) {
+            const match = previous[window].find(old => old.resetAt === peak.resetAt && old.used === peak.used);
+            if (match && match.observedAt < state.observedAt) state[window] = match.observedAt;
           }
         }
       }
       states.set(key, state);
     }
-    const late = prior?.total != null && total !== null && total < prior.total;
-    quota.observedAt = 0;
-    for (const window of windows) {
-      const previousPeaks = previous?.account === quota.account ? previous[window] : undefined;
-      const latest = previousPeaks?.size ? Math.max(...[...previousPeaks.values()].map(peak => peak.observedAt)) : Infinity;
-      for (const [reset, peak] of quota[window]) {
-        if (reset <= now) quota[window].delete(reset);
-        else {
-          const at = state[window] ?? state.observedAt;
-          peak.observedAt = late ? Math.min(at, receivedAt, previousPeaks?.get(reset)?.observedAt ?? latest) : at;
-          quota.observedAt = Math.max(quota.observedAt, peak.observedAt);
+    if (prior && !newAnswer && total === prior.total && receivedAt < prior.observedAt) {
+      const oldAt = prior.observedAt;
+      state.observedAt = receivedAt;
+      for (const window of windows) {
+        if (state[window] !== undefined) state[window] = Math.min(state[window], receivedAt);
+      }
+      if (previous?.account === quota.account) {
+        for (const peak of [...previous.five_hour, ...previous.weekly]) {
+          if (peak.observedAt === oldAt) peak.observedAt = receivedAt;
+        }
+        if (previous.observedAt === oldAt) {
+          previous.observedAt = Math.max(...[...previous.five_hour, ...previous.weekly].map(peak => peak.observedAt));
         }
       }
     }
-    if (!quota.five_hour.size && !quota.weekly.size) throw new Error("Missing quota");
+    const late = prior?.total != null && total !== null && total < prior.total;
+    quota.observedAt = 0;
+    for (const window of windows) {
+      const previousPeaks = previous?.account === quota.account ? previous[window] : [];
+      const latest = previousPeaks.length ? Math.max(...previousPeaks.map(peak => peak.observedAt)) : Infinity;
+      quota[window] = quota[window].filter(peak => peak.resetAt > now);
+      for (const peak of quota[window]) {
+        peak.observedAt = state[window] ?? state.observedAt;
+        if (late) {
+          const matchingTimes = previousPeaks.filter(old => old.resetAt === peak.resetAt).map(old => old.observedAt);
+          const previousAt = matchingTimes.length ? Math.max(...matchingTimes) : latest;
+          peak.observedAt = Math.min(peak.observedAt, receivedAt, previousAt);
+        }
+        quota.observedAt = Math.max(quota.observedAt, peak.observedAt);
+      }
+    }
+    if (!quota.five_hour.length && !quota.weekly.length) throw new Error("Missing quota");
     quota.receivedAt = Math.max(quota.receivedAt, quota.observedAt);
     const newest = [...states].sort(([, a], [, b]) => a.observedAt - b.observedAt).slice(-MAX_SESSION_STATES);
     try {
@@ -263,7 +301,7 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
         quota.observedAt = Math.max(previous.observedAt, quota.observedAt);
         quota.receivedAt = Math.max(previous.receivedAt, quota.receivedAt);
         for (const key of windows) {
-          quota[key] = mergePeaks([...previous[key].values(), ...quota[key].values()]);
+          quota[key] = mergePeaks([...previous[key], ...quota[key]]);
         }
       }
       const saved = {
@@ -289,7 +327,7 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     if (saved.account !== account) throw new Error("Account mismatch");
     const quota: SubscriptionQuota = { account, source: saved.source, observedAt: saved.observedAt };
     for (const key of windows) {
-      const readings = [...saved[key].values()];
+      const readings = saved[key];
       if (!readings.length) continue;
       const peak = readings.reduce((a, b) => b.used > a.used || (b.used === a.used && b.resetAt > a.resetAt) ? b : a);
       // Simultaneous observations use the longer horizon to avoid overstating the rate.
@@ -297,7 +335,7 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
       quota[key] = { used: peak.used, resetAt: peak.resetAt };
       if (latest.resetAt !== peak.resetAt) quota[key].scoringResetAt = latest.resetAt;
       // The freshest reading can expire before the peak. Recompute after any overlapping reset.
-      if (readings.length > 1) quota.validUntil = Math.min(quota.validUntil ?? Infinity, ...saved[key].keys());
+      if (readings.length > 1) quota.validUntil = Math.min(quota.validUntil ?? Infinity, ...readings.map(peak => peak.resetAt));
       // Routing checks one timestamp. Each window needs a fresh live observation.
       quota.observedAt = Math.min(quota.observedAt, latest.observedAt);
     }

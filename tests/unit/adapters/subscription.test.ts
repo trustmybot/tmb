@@ -172,6 +172,40 @@ test("repeats from two idle Claude sessions leave the last answer's time in plac
   }
 });
 
+for (const order of ["receipt", "reverse", "reverse with a newer answer"] as const) {
+  test(`equal Claude reports use the first receipt in ${order} completion order`, async () => {
+    const now = Date.now();
+    const report = claudeReport("session", 100);
+    const earlierReport = JSON.parse(report);
+    const newerReport = JSON.parse(claudeReport("other-session", 200));
+    delete earlierReport.rate_limits.seven_day;
+    delete newerReport.rate_limits.five_hour;
+
+    setSystemTime(new Date(now));
+    const gate = Promise.withResolvers<typeof auth>();
+    const earlier = source.recordSnapshot(JSON.stringify(earlierReport), env, () => gate.promise);
+    if (order === "receipt") {
+      gate.resolve(auth);
+      await earlier;
+    }
+    setSystemTime(new Date(now + 2000));
+    await record(report);
+    if (order === "reverse with a newer answer") {
+      setSystemTime(new Date(now + 3000));
+      await record(JSON.stringify(newerReport));
+    }
+    gate.resolve(auth);
+    await earlier;
+    expect((await readClaude()).observedAt).toBe(now);
+
+    // Refresh just the five-hour window to expose the sibling window's time.
+    setSystemTime(new Date(now + 4000));
+    earlierReport.cost.total_api_duration_ms = 300;
+    await record(JSON.stringify(earlierReport));
+    expect((await readClaude()).observedAt).toBe(order === "reverse with a newer answer" ? now + 3000 : now);
+  });
+}
+
 test("new Claude answers refresh usage even when the percentages are unchanged", async () => {
   const now = Date.now();
   setSystemTime(new Date(now));
@@ -471,6 +505,58 @@ test("20 reports with one-second reset shifts keep one peak in each Claude windo
   expect(quota.validUntil).toBeUndefined();
 });
 
+for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+  test(`Claude keeps a live reading across a reset span over five minutes (order=${order})`, async () => {
+    const reports = [bothClaudeWindows(20, resets + 400), bothClaudeWindows(40, resets + 290), bothClaudeWindows(80, resets)];
+    setSystemTime(new Date((resets - 600) * 1000));
+    for (const index of order) await record(reports[index]!);
+
+    setSystemTime(new Date(resets * 1000));
+    const quota = await readClaude();
+    expect(quota.five_hour?.used).toBeGreaterThanOrEqual(20);
+    expect(quota.five_hour?.used).toBeLessThanOrEqual(40);
+    expect(quota.weekly).toEqual(quota.five_hour);
+  });
+}
+
+test("one-second Claude reset shifts over five minutes keep a live reported percentage", async () => {
+  const now = (resets - 600) * 1000;
+  for (let offset = 0; offset <= 310; offset++) {
+    setSystemTime(new Date(now + offset * 1000));
+    await record(bothClaudeWindows(10, resets + offset));
+  }
+
+  const quota = await readClaude();
+  expect(quota.five_hour?.used).toBe(10);
+  expect(quota.weekly).toEqual(quota.five_hour);
+  expect(quota.validUntil).toBe((resets + 300) * 1000);
+  setSystemTime(new Date(quota.validUntil!));
+  expect((await readClaude()).five_hour).toEqual({ used: 10, resetAt: (resets + 310) * 1000 });
+});
+
+test("Claude keeps both windows with 16 merged peaks and long percentages within 4096 bytes", async () => {
+  const now = (resets - 600) * 1000;
+  for (let index = 0; index < 16; index++) {
+    setSystemTime(new Date(now + index * 2000));
+    const reset = resets + index * 600;
+    await record(bothClaudeWindows(50.12345678912345, reset));
+    setSystemTime(new Date(now + index * 2000 + 1000));
+    await record(bothClaudeWindows(1.2345678901234567, reset + 250));
+  }
+  const file = path.join(home, ".tmb-quota", "claude-code.json");
+  expect(statSync(file).size).toBeLessThanOrEqual(4096);
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  expect(saved.five_hour).toHaveLength(16);
+  expect(saved.weekly).toHaveLength(16);
+
+  // With the first peak expired there is space for a reading near the second peak.
+  const reset = resets + 500;
+  setSystemTime(new Date(resets * 1000));
+  await record(bothClaudeWindows(90, reset));
+  setSystemTime(new Date(reset * 1000));
+  expect((await readClaude()).validUntil).toBe((resets + 600) * 1000);
+});
+
 for (const gap of [300, 301]) {
   test(`Claude retains the high reading at its own reset with a ${gap}-second gap`, async () => {
     const now = (resets - 600) * 1000;
@@ -521,7 +607,7 @@ for (const reverse of [false, true]) {
   });
 }
 
-test("Claude merges nearby peaks from an existing snapshot", async () => {
+test("Claude reads and merges nearby peaks from a snapshot without spans", async () => {
   const now = (resets - 600) * 1000;
   setSystemTime(new Date(now));
   await record(bothClaudeWindows(80, resets));
