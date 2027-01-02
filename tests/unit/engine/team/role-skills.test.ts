@@ -180,6 +180,7 @@ test("legacy review names share one file and links keep their review procedure",
     "Follow tmb-code-review and tmb-system-review.",
     "[Doc](skills/tmb-doc-review/SKILL.md?view=source#phase-3-a-feature-branchs-review)",
     "Read `tmb-doc-review/references/models.md` and tmb-system-review/SKILL.md.",
+    "[audit](tmb-doc-review/references/audit\\.md) Read tmb-code-review/SKILL.md! [custom](tmb-code-review/SKILL.md!)",
     "Keep my-tmb-code-review and [custom](tmb-doc-review/references/private.md).",
   ].join("\n");
   withStore((store) => store.createRole(PLANNER, { name: "judge", purpose: "Reviews.", prompt }));
@@ -188,6 +189,7 @@ test("legacy review names share one file and links keep their review procedure",
     "Follow tmb-review (references/code-review.md) and tmb-review (references/system-review.md).",
     "[Doc](skills/tmb-review/references/doc-review.md?view=source#phase-3-a-feature-branchs-review)",
     "Read `tmb-review/references/models.md` and tmb-review/references/system-review.md.",
+    "[audit](tmb-review/references/audit\\.md) Read tmb-review/references/code-review.md! [custom](tmb-code-review/SKILL.md!)",
     "Keep my-tmb-code-review and [custom](tmb-doc-review/references/private.md).",
   ].join("\n"));
   expect(roleSkillsText(project, host, role).split(main)).toHaveLength(2);

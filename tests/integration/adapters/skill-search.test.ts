@@ -8,6 +8,7 @@ import { adapter as antigravity } from "../../../src/adapters/antigravity/index.
 import { adapter as claude } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { configFilePath, installSkill, readSkillInstall, SKILLS, subagentRolesOf } from "../../../src/engine/index.ts";
+import { sessionRole, sessionStartContext } from "../../../src/engine/hooks/index.ts";
 import { roleSkillsText, SUBAGENT_ROLES } from "../../../src/engine/team/index.ts";
 import { toolServer, ToolSession } from "../../../src/engine/tools/server.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -305,10 +306,11 @@ test.each(HOSTS)("upgrades review files on $id without deleting edits", (host) =
   project.store.createRole(HUMAN, { name: "custom", purpose: "Reviews.", prompt: "Use tmb-system-review and tmb-code-review." });
   const audit = path.join(path.dirname(main("tmb-doc-review")), "references/audit.md");
   put(audit, "My audit.");
-  const links = "[audit](tmb-doc-review/references/audit.md#mine) and [tools](tmb-doc-review/references/toolchain.md)";
+  const plain = "[audit](tmb-doc-review/references/audit.md#mine) and [tools](tmb-doc-review/references/toolchain.md)";
+  const links = plain + "\n" + plain.replaceAll(".md", "\\.md");
   project.store.createRole(HUMAN, { name: "judge", purpose: "Reviews.", prompt: links });
   const judge = () => subagentRolesOf(project.store, host.id).find(({ name }) => name === "judge")!;
-  const expected = links.replace("tmb-doc-review/references/toolchain", "tmb-review/references/toolchain");
+  const expected = links.replaceAll("tmb-doc-review/references/toolchain", "tmb-review/references/toolchain");
   expect(judge().prompt).toStartWith(expected);
   for (let pass = 0; pass < 2; pass++) {
     files.setUp(project.dir, SKILLS);
@@ -370,4 +372,34 @@ test.each(HOSTS)("reports a review collision with no shipped fallback on $id", (
   expect(rendered).not.toContain("Start with tmb-review");
   expect(roles.find(({ name }) => name === "reviewer")!.skills ?? []).not.toContain("tmb-review");
   expect(readFileSync(file, "utf8")).toBe("Personal review.");
+});
+
+test.each(HOSTS)("routes normal Planner and Reviewer sessions around personal review skills on $id", (host) => {
+  const files = host.parts.skillFiles;
+  put(files.filePath(project.dir, "tmb-review"), "Personal review.");
+  for (const shipped of [false, true]) {
+    if (shipped) files.write(project.dir, formerReviews);
+    for (const role of ["planner", "reviewer"]) {
+      project.set("host_roles", { [host.id]: role });
+      const split = sessionRole(project.dir, host.id);
+      const combined = sessionStartContext(project.dir, false, host.id);
+      expect(combined).toContain(split);
+      expect(split).not.toContain("tmb-review");
+      if (!shipped) expect(split).toContain("Review skill conflict");
+      else {
+        expect(split).toContain("tmb-doc-review");
+        expect(split).toContain(role === "planner" ? "tmb-system-review" : "Start with tmb-code-review");
+      }
+    }
+  }
+});
+
+test.each(HOSTS)("diagnoses a missing legacy route in a created role on $id", (host) => {
+  const file = host.parts.skillFiles.filePath(project.dir, "tmb-review");
+  put(file, "Personal review.");
+  project.store.createRole(HUMAN, { name: "judge", purpose: "Reviews.", prompt: "Follow tmb-code-review." });
+  const role = subagentRolesOf(project.store, host.id).find(({ name }) => name === "judge")!;
+  expect(role.prompt).toContain("Review skill conflict");
+  expect(role.prompt).not.toContain("tmb-review");
+  expect(roleSkillsText(project.dir, host.id, role)).not.toContain(file);
 });

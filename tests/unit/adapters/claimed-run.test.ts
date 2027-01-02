@@ -8,6 +8,7 @@ import { adapter as antigravity } from "../../../src/adapters/antigravity/index.
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { usageOf } from "../../../src/adapters/common/index.ts";
+import { SKILLS } from "../../../src/engine/index.ts";
 import type { HookRun, HostAdapter } from "../../../src/adapters/index.ts";
 import type { HostRunReading } from "../../../src/engine/index.ts";
 import type { ModelUsage, PublishedPrice, Store } from "../../../src/engine/record/index.ts";
@@ -423,7 +424,8 @@ describe("the reading of a session's run", () => {
 
 describe("the skills of a role in a worktree", () => {
   test("come with their files' paths on Codex, which finds none there: the role's own, and those its prompt names", () => {
-    const own = skillInMainFolder("tmb-review");
+    codex.parts.skillFiles.write(project, SKILLS.filter(({ name }) => name === "tmb-review"));
+    const own = codex.parts.skillFiles.filePath(project, "tmb-review");
     const named = skillInMainFolder("tmb-docs");
     const other = skillInMainFolder("tmb-software-planning");
     withStore((store) => store.createRole(PLANNER, { name: "judge", purpose: "Judges.", prompt: "Follow tmb-code-review; block drift under tmb-doc-review. Write with tmb-docs." }));

@@ -4,7 +4,7 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
-import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, startBilling, SUBAGENT_ROLES, takesDetectedBilling } from "../team/index.ts";
+import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, plannerReviewRoutes, projectSkillsOf, roleSkillsText, startBilling, SUBAGENT_ROLES, takesDetectedBilling } from "../team/index.ts";
 import { type ActivityProbe, goOnInHostConversation, joinHostConversation, keepHostName, mayStartBesideAnother, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit } from "../session/index.ts";
 import { type API_BILLING, hostRole, openProjectStore } from "../workspace/index.ts";
 import { type Billing, costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
@@ -355,7 +355,8 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
     const guidance = own === null || session.host === undefined || prompt.plannerGuidance === undefined
       ? ""
       : takePlannerGuidance(store, own, session.host, prompt.plannerGuidance, after(turn, remaining), unit);
-    return [guidance, notice, turn].filter((text) => text !== "").join("\n\n");
+    const routed = guidance && session.host ? plannerReviewRoutes(session.projectDir, session.host, guidance) : guidance;
+    return [routed, notice, turn].filter((text) => text !== "").join("\n\n");
   });
 }
 

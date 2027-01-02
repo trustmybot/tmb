@@ -11,7 +11,7 @@ import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { rewriteRoleLinks } from "./role-links.ts";
 import { isSessionModel, SESSION_MODEL, startsByCommand } from "./role-models.ts";
-import { FORMER_CREATOR, keptDocReferences, keptFormerCreatorFile, keptReviewFiles, reviewerFallback } from "./role-skills.ts";
+import { FORMER_CREATOR, keptDocReferences, keptFormerCreatorFile, keptReviewFiles, REVIEW_CONFLICT, reviewFallback, reviewerFallback } from "./role-skills.ts";
 import { FORMER_SKILLS } from "./skills.ts";
 
 export { CAPABILITIES, type Capability };
@@ -150,22 +150,33 @@ function currentCreatorPath(formerPath: string, query = "", fragment?: string): 
   return `${CURRENT_SKILL_NAME}/${filename}${query}${anchor === undefined ? "" : `#${anchor}`}`;
 }
 
-function currentNamesIn(text: string, keepFormerCreator: boolean, keptReviews: ReadonlyMap<string, string>, keptRefs: readonly string[]): string {
+function currentNamesIn(text: string, target?: { projectDir: string; host: string }): string {
   if (!HAS_FORMER_NAME.test(text)) return text;
 
-  const reviewPath = (value: string, name: string) => {
+  const keptReviews = target ? keptReviewFiles(target.projectDir, target.host, text) : new Map<string, string>();
+  const keptRefs = target && text.includes("tmb-doc-review/") ? keptDocReferences(target.projectDir, target.host) : [];
+  const keepFormerCreator = target !== undefined && keptFormerCreatorFile(target.projectDir, target.host, text) !== undefined;
+  let migratesReview = false;
+  const reviewPath = (value: string, name: string, inProse = false) => {
     if (keptReviews.has(name)) return value;
     const rest = value.slice(name.length + 1);
-    if (name === "tmb-doc-review" && keptRefs.some((ref) => rest.startsWith(ref))) return value;
-    if (name === "tmb-doc-review" && /^references\/(audit|models|toolchain)\.md(?:[?#]|[.,;:]?$)/u.test(rest)) return `tmb-review/${rest}`;
-    if (!/^SKILL\\?\.md(?:[?#]|[.,;:]?$)/u.test(rest)) return value;
-    return rest.replace(/^SKILL\\?\.md/u, `tmb-review/references/${name.slice(4)}.md`);
+    const file = rest.split(/[?#]/u, 1)[0]!;
+    const bare = inProse ? file.replace(/[.,;:!]+$/u, "") : file;
+    const normalized = bare.replace(/\\\./gu, ".");
+    if (name === "tmb-doc-review" && keptRefs.includes(normalized)) return value;
+    const doc = name === "tmb-doc-review" && /^references\/(audit|models|toolchain)\.md$/u.test(normalized);
+    if (!doc && normalized !== "SKILL.md") return value;
+    migratesReview = true;
+    return doc ? `tmb-review/${rest}` : `tmb-review/references/${name.slice(4)}.md${rest.slice(bare.length)}`;
   };
   const prose = (value: string) => value.replace(PROMPT_NAME_PATTERN, (match, formerPath: string | undefined, query: string | undefined, fragment: string | undefined, name: string | undefined) => {
     const review = REVIEW_DIRECTORY.exec(match);
-    if (review) return reviewPath(match, review[1]!);
+    if (review) return reviewPath(match, review[1]!, true);
     if (name && keptReviews.has(name)) return match;
-    if (name && FORMER_SKILLS[name] === "tmb-review") return `tmb-review (references/${name.slice(4)}.md)`;
+    if (name && FORMER_SKILLS[name] === "tmb-review") {
+      migratesReview = true;
+      return `tmb-review (references/${name.slice(4)}.md)`;
+    }
     if (formerPath !== undefined && !keepFormerCreator) return currentCreatorPath(formerPath, query, fragment);
     return name === undefined || (keepFormerCreator && name === FORMER_CREATOR) ? match : FORMER_NAMES[name]!;
   });
@@ -183,10 +194,13 @@ function currentNamesIn(text: string, keepFormerCreator: boolean, keptReviews: R
       return value.slice(0, creator.index) + value.slice(creator.index).replace(FORMER_CREATOR_DESTINATION, (_match, separator: string, formerPath: string, query: string | undefined, fragment: string | undefined) =>
         separator + currentCreatorPath(formerPath, query, fragment?.replace(/\\([!-/:-@[-\x60{-~])/gu, "$1")));
     }
-    return file.replace(FORMER_SKILL_DIRECTORY, (match, separator: string, name: string) =>
-      keptReviews.has(name) || (keepFormerCreator && name === FORMER_CREATOR) ? match : separator + FORMER_SKILLS[name]!) + (suffix === -1 ? "" : value.slice(suffix));
+    return file.replace(FORMER_SKILL_DIRECTORY, (match, separator: string, name: string) => {
+      if (keptReviews.has(name) || (keepFormerCreator && name === FORMER_CREATOR)) return match;
+      if (FORMER_SKILLS[name] === "tmb-review") migratesReview = true;
+      return separator + FORMER_SKILLS[name]!;
+    }) + (suffix === -1 ? "" : value.slice(suffix));
   };
-  return rewriteRoleLinks(text, prose, destination, (value) => {
+  const migratedPrompt = rewriteRoleLinks(text, prose, destination, (value) => {
     const trimmed = value.trim();
     const creator = CREATOR_DIRECTORY.exec(trimmed);
     if (creator !== null && !/[\s"'|;&<>]/u.test(trimmed.slice(0, creator.index))) {
@@ -199,6 +213,8 @@ function currentNamesIn(text: string, keepFormerCreator: boolean, keptReviews: R
       return quote + migrated + quote;
     });
   });
+  if (migratesReview && target && reviewFallback(target.projectDir, target.host)) return REVIEW_CONFLICT;
+  return migratedPrompt;
 }
 
 /**
@@ -208,13 +224,10 @@ function currentNamesIn(text: string, keepFormerCreator: boolean, keptReviews: R
  * file takes away only what the role must never use.
  */
 export function createdSubagentRole(role: ProjectRole, target?: { projectDir: string; host: string }): SubagentRole {
-  const keptReviews = target ? keptReviewFiles(target.projectDir, target.host, role.prompt) : new Map<string, string>();
-  const keptRefs = target && role.prompt.includes("tmb-doc-review/") ? keptDocReferences(target.projectDir, target.host) : [];
-  const keepFormerCreator = target !== undefined && keptFormerCreatorFile(target.projectDir, target.host, role.prompt) !== undefined;
   return {
     name: role.name,
     description: role.purpose,
-    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd(), keepFormerCreator, keptReviews, keptRefs)}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n\nMidway, ask with \`question_ask\` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n`, role.name),
+    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd(), target)}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n\nMidway, ask with \`question_ask\` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n`, role.name),
     capabilities: CAPABILITIES,
   };
 }

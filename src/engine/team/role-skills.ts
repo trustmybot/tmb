@@ -47,12 +47,25 @@ export function keptFormerCreatorFile(projectDir: string, host: string, prompt: 
 
 const REVIEW = SKILLS.find((skill) => skill.name === "tmb-review")!;
 const REVIEWER_SKILLS = ["tmb-code-review", "tmb-doc-review"];
-const REVIEW_CONFLICT = "Review skill conflict. Stop before reviewing or recording a verdict. Ask the planner to resolve the personal skill collision and rerun setup.";
+export const REVIEW_CONFLICT = "Review skill conflict. Stop before reviewing or recording a verdict. Ask the planner to resolve the personal skill collision and rerun setup.";
+
+export function reviewFallback(projectDir: string, host: string): string[] | undefined {
+  return skillFiles.get(host)?.projectFiles?.reviewFallback?.(projectDir, REVIEW);
+}
+
+export function plannerReviewRoutes(projectDir: string, host: string, prompt: string): string {
+  const shipped = reviewFallback(projectDir, host);
+  if (!shipped) return prompt;
+  return prompt.replace(/tmb-review \(references\/(doc|system)-review\.md\)/gu, (_, kind: string) => {
+    const name = `tmb-${kind}-review`;
+    return shipped.includes(name) ? name : "Review skill conflict. Stop and fix setup";
+  });
+}
 
 /** A claimed session gets the original role body after its load instructions, so override its reference names explicitly. */
 export function reviewerFallback(projectDir: string, host: string, role: { name?: string; prompt: string; skills?: readonly string[] }) {
   if (role.name !== "reviewer" || !role.skills?.includes(REVIEW.name)) return undefined;
-  const shipped = skillFiles.get(host)?.projectFiles?.reviewFallback?.(projectDir, REVIEW);
+  const shipped = reviewFallback(projectDir, host);
   if (!shipped) return undefined;
   const skills = REVIEWER_SKILLS.filter((name) => shipped.includes(name));
   const complete = skills.length === REVIEWER_SKILLS.length;

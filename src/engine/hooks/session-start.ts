@@ -12,7 +12,7 @@ import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownS
 import { DOCTOR_NOT_RUN_LINE, DOCTOR_SHORT_LINE, graphShortLine, notComparedShortLine, onboardingShortLine, type OpenPoints } from "./short-lines.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { hostNoteSection, plannerRole, type PlannerGuidanceOptions, recordStartupGuidance } from "./planner-guidance.ts";
-import { ensureHostReviewerRun, REVIEWER_FILE, startBilling, withRules } from "../team/index.ts";
+import { ensureHostReviewerRun, plannerReviewRoutes, reviewerFallback, REVIEWER_FILE, startBilling, withRules } from "../team/index.ts";
 import { type ActivityProbe, askedReads, backfillsSection, botobNameOf, continueCleared, cutNote, fitted, frozenLine, goOnInHostConversation, groupPastSessions, hasWithheldTitle, isOpenMainPlanner, joined, keepHostName, type ListSizes, listSizes, listsReads, markClaimNewsTold, markOutsideChangesTold, mayStartBesideAnother, memoisedTipOf, type ClaimNewsPlan, type FreeClaims, missingRequiredSection, oneLineText, OPEN_WORK_MAX, openWorkAt, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapAt, readClaimNews, readFreeClaims, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, syncUnset, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
@@ -223,11 +223,18 @@ function botobSection(store: Store, projectDir: string, sessionId: string | null
   return `${BOTOB_HEADING}\n\n${problem}${namingProgram(`Use BoToB: \`${BOTOB_COMMAND} send <name>\` with the text on standard input; \`tmb session list\` shows the names tmb knows, and \`${BOTOB_COMMAND} --help\` the rest.`)} ${own}`;
 }
 
+function sessionPrompt(projectDir: string, host: string | undefined, reviewer: boolean): string {
+  if (host === undefined) return namingProgram(plannerRole);
+  if (!reviewer) return namingProgram(plannerReviewRoutes(projectDir, host, plannerRole));
+  const fallback = reviewerFallback(projectDir, host, { name: REVIEWER_FILE.name, skills: REVIEWER_FILE.header!.skills, prompt: reviewerRole });
+  return namingProgram(fallback?.prompt ?? reviewerRole);
+}
+
 /** The role a session in the project takes: the reviewer's on a host set up as the reviewer, else the planner's; none for a session its own start tells what it is. Reads only; never throws. */
 export function sessionRole(projectDir: string, host?: string, session: Pick<MainSession, "hostSessionId" | "folder" | "start"> = {}): string {
   const own = ownSessionRole({ projectDir, host, hostSessionId: session.hostSessionId, folder: session.folder, start: session.start });
   if (own !== null) return own;
-  return namingProgram(reviewsHere(projectDir, host) ? reviewerRole : plannerRole);
+  return sessionPrompt(projectDir, host, reviewsHere(projectDir, host));
 }
 
 /**
@@ -521,7 +528,7 @@ class SessionStart {
     const reviewer = reviewsHere(projectDir, host);
     const opening = texts.opening === undefined || texts.opening.trim() === "" ? "" : texts.opening.trim();
     const head = unattended ? UNATTENDED_SECTION : "";
-    const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
+    const role = texts.withRole ? sessionPrompt(projectDir, host, reviewer) : "";
     const unit = texts.budgetUnit ?? "characters";
     // The opening, the head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
     const taken = [opening, head, role].reduce((sum, text) => sum + (text === "" ? 0 : textSize(text, unit) + 2), 0);
@@ -535,7 +542,7 @@ class SessionStart {
     const hostNote = hostNoteSection(texts.hostNote);
     const noteFits = hostNote === "" || state.text.startsWith(hostNote);
     const contextFits = texts.budget === undefined || textSize(context, unit) <= texts.budget;
-    const roleFits = texts.withRole || (texts.splitRoleBudget !== undefined && textSize(namingProgram(plannerRole), unit) <= texts.splitRoleBudget);
+    const roleFits = texts.withRole || (texts.splitRoleBudget !== undefined && textSize(sessionPrompt(projectDir, host, false), unit) <= texts.splitRoleBudget);
     this.markRecordTold(state.text, [...state.pendingTold, ...state.outsideTold], state.claimsTold, noteFits && contextFits && roleFits ? texts : undefined);
     return context;
   }
