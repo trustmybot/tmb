@@ -25,8 +25,14 @@ export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe)
       if (!isObject(message)) throw new Error("Account uncertain");
       if ("method" in message) {
         const { params } = message;
-        if (expected === 1 || message.method !== "account/updated" || Object.keys(message).length !== 2 ||
-            !isObject(params) || Object.keys(params).length !== 3 || params.reason !== "workspaceRoutingReady" ||
+        if (expected === 1 || Object.keys(message).length !== 2 || !isObject(params)) throw new Error("Account uncertain");
+        const fields = Object.keys(params).length;
+        if (message.method === "skills/changed" && fields === 0) return;
+        if (message.method === "remoteControl/status/changed" && fields === 4 &&
+            typeof params.status === "string" && params.status.trim() &&
+            ["serverName", "installationId", "environmentId"].every((key) =>
+              params[key] === null || typeof params[key] === "string")) return;
+        if (message.method !== "account/updated" || fields !== 3 || params.reason !== "workspaceRoutingReady" ||
             params.authMode !== "chatgpt" || typeof params.planType !== "string" || !plans.has(params.planType) ||
             (plan !== undefined && plan !== params.planType)) throw new Error("Account uncertain");
         // Either readiness or account/read can establish the plan first. Only account/read binds the identity.
