@@ -19,7 +19,7 @@ Find the desired behavior and the current instructions, project evidence and per
 | Diagnose loading or assess changed judgment | [Evaluation](references/evaluation.md) |
 | Audit prompt behavior, skill selection or tool permissions | [Audit](references/audit.md) |
 
-Use tmb-doc-review for documentation consistency, including drift between prompts and product documentation.
+Use tmb-review (references/doc-review.md) for documentation consistency, including drift between prompts and product documentation.
 
 Read the reference for the requested route. Keep the prompt focused on the decision, required inputs, observable result and recovery that the agent needs. Verify tool names, inputs and the acting role's access before prescribing calls. Use the supported TMB workflow for changes, and keep inspection read-only when the user asks for a report.
 

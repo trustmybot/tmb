@@ -22,7 +22,7 @@ import { writeSettings } from "../lib/config.ts";
 import { scoreSession } from "./scoring.ts";
 import type { Setup, SkillCases, Verdict } from "./cases.ts";
 import codeGraphKnowledge from "./tmb-code-graph-knowledge.ts";
-import codeReview from "./tmb-code-review.ts";
+import review from "./tmb-review.ts";
 import docs from "./tmb-docs.ts";
 import feedback from "./tmb-feedback.ts";
 import onboarding from "./tmb-onboarding.ts";
@@ -31,7 +31,7 @@ import planning from "./tmb-software-planning.ts";
 import programming from "./tmb-programming.ts";
 import recovery from "./tmb-recovery.ts";
 
-const SKILLS: SkillCases[] = [codeGraphKnowledge, codeReview, docs, feedback, onboarding, parallelSessions, planning, programming, recovery];
+const SKILLS: SkillCases[] = [codeGraphKnowledge, review, docs, feedback, onboarding, parallelSessions, planning, programming, recovery];
 const FIXTURE = path.join(import.meta.dir, "../agent-run/fixtures/shop");
 const BASE = "main";
 const CHECK = "bun test";

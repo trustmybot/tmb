@@ -10,6 +10,7 @@ import { OUTSIDE_CHANGES_HEADING } from "../../../../src/engine/session/index.ts
 import { type Actor, type ModelUsage, type Store, usageOf } from "../../../../src/engine/record/index.ts";
 import { featureStart, issueCreate, OPERATIONS, roleCreate, roleDelete, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
+import { registerSkillFile } from "../../../../src/engine/team/index.ts";
 import { git } from "../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -683,6 +684,26 @@ describe("Planner guidance on a turn", () => {
   const current = (budget: number, updateNotice?: () => string) =>
     handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, prompt: "Continue.", plannerGuidance: { hostNote: "Updated host instructions." }, budget, budgetUnit: "bytes", updateNotice }).context;
   const changeOutside = (title: string) => store.updateIssue(HUMAN, store.createIssue(PLANNER, { title }), { state: "closed" });
+
+  test("an open Planner refreshes once when a review collision clears or returns", () => {
+    const host = "review-collision";
+    let collision = true;
+    registerSkillFile(host, undefined, undefined, {
+      file: (dir, name) => path.join(dir, name, "SKILL.md"),
+      hasMark: () => false,
+      reviewFallback: () => collision ? [] : undefined,
+    });
+    const session = { projectDir: project, host, hostSessionId: SESSION };
+    const turn = () => handleEvent({ ...session, type: "planner-turn", prompt: "Continue.", plannerGuidance: {} }).context;
+    expect(handleEvent({ ...session, type: "session-start", unattended: false }).context).toContain("Review skill conflict");
+    expect(turn()).toBe("");
+    collision = false;
+    expect(turn()).toContain("tmb-review (references/doc-review.md)");
+    expect(turn()).toBe("");
+    collision = true;
+    expect(turn()).toContain("Review skill conflict");
+    expect(turn()).toBe("");
+  });
 
   test("a session from before revision tracking keeps its pending news and receives guidance when it fits", () => {
     const id = store.openSession({ host: HOST, hostSessionId: SESSION, role: "planner" });

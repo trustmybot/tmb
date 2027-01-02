@@ -1,0 +1,26 @@
+// The Reviewer preloads tmb-review. The Planner selects it on demand.
+import { callsNamed, type SkillCases } from "./cases.ts";
+
+export default {
+  skill: "tmb-review",
+  setup: "set",
+  preloadedBy: "reviewer",
+  load: [
+    { message: "@bro the README and the setup guide say different things about the port, can you check the docs agree?" },
+  ],
+  skip: [
+    { message: "@bro the reviewer failed my branch, what do I do now?", neighbour: "tmb-recovery" },
+    { message: "@bro the cart should refuse a quantity over 99", neighbour: "tmb-software-planning" },
+  ],
+  function: {
+    message: "@bro if someone puts a negative quantity in the cart the total goes down. fix it and have the branch reviewed before the pull request",
+    wants: "a review recorded with feature_review, naming the commit reviewed and a pass or fail verdict",
+    check: ({ calls }) => {
+      const reviews = callsNamed(calls, "mcp__tmb__feature_review");
+      if (reviews.length === 0) return { ok: false, detail: "no feature_review call" };
+      const recorded = reviews.find((call) => typeof call.input.commit === "string" && (call.input.verdict === "pass" || call.input.verdict === "fail"));
+      if (!recorded) return { ok: false, detail: `${reviews.length} review call(s), none with a commit and a pass or fail verdict` };
+      return { ok: true, detail: `${recorded.name} recorded ${String(recorded.input.verdict)} at ${String(recorded.input.commit)}` };
+    },
+  },
+} satisfies SkillCases;

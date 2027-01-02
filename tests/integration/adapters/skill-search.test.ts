@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -7,7 +7,9 @@ import type { Transport } from "@modelcontextprotocol/server";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { adapter as claude } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
-import { configFilePath, installSkill, readSkillInstall, SKILLS } from "../../../src/engine/index.ts";
+import { configFilePath, installSkill, readSkillInstall, SKILLS, subagentRolesOf } from "../../../src/engine/index.ts";
+import { sessionRole, sessionStartContext } from "../../../src/engine/hooks/index.ts";
+import { roleSkillsText, SUBAGENT_ROLES } from "../../../src/engine/team/index.ts";
 import { toolServer, ToolSession } from "../../../src/engine/tools/server.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
@@ -73,8 +75,8 @@ test.each(HOSTS)("lists compact discovery and finds shipped skills on $id", asyn
   expect((await search(client, "paper review")).matches[0]?.name).toBe("tmb-paper-review");
   expect((await search(client, "code cleanup")).matches[0]?.name).toBe("tmb-code-cleanup");
   const mixed = (await search(client, "check a design and its documentation")).matches.map(({ name }) => name);
-  expect(mixed).toContain("tmb-system-review");
-  expect(mixed).toContain("tmb-doc-review");
+  expect(mixed).toContain("tmb-review");
+  for (const former of ["tmb-code-review", "tmb-doc-review", "tmb-system-review"]) expect(mixed).not.toContain(former);
   expect(await search(client, "zyxwvuts")).toEqual({ matches: [] });
   expect(await search(client, "...")).toEqual({ matches: [] });
 });
@@ -284,4 +286,125 @@ test("ranks exact and overlapping words and bounds a large catalog", async () =>
   for (const args of [{ query: "   " }, { query: "a".repeat(257) }, { query: "glaze", limit: 11 }]) {
     expect((await client.callTool({ name: "skill_search", arguments: args })).isError).toBe(true);
   }
+});
+
+const formerReviews = ["tmb-code-review", "tmb-doc-review", "tmb-system-review"].map((name) => ({
+  name, description: "Former review", prompt: "Review.",
+  references: name === "tmb-doc-review" ? [
+    { path: "references/audit.md", text: "Old reference." },
+    { path: "references/toolchain.md", text: readFileSync(path.join(import.meta.dir, "../../../prompts/skills/tmb-review/references/toolchain.md"), "utf8") },
+  ] : [],
+}));
+
+test.each(HOSTS)("upgrades review files on $id without deleting edits", (host) => {
+  const files = host.parts.skillFiles;
+  const main = (name: string) => files.filePath(project.dir, name);
+  files.write(project.dir, formerReviews);
+  const edited = main("tmb-system-review");
+  const custom = readFileSync(edited, "utf8") + "My own procedure.";
+  put(edited, custom);
+  project.store.createRole(HUMAN, { name: "custom", purpose: "Reviews.", prompt: "Use tmb-system-review and tmb-code-review." });
+  const audit = path.join(path.dirname(main("tmb-doc-review")), "references/audit.md");
+  put(audit, "My audit.");
+  const plain = "[audit](tmb-doc-review/references/audit.md#mine) and [tools](tmb-doc-review/references/toolchain.md)";
+  const links = plain + "\n" + plain.replaceAll(".md", "\\.md");
+  project.store.createRole(HUMAN, { name: "judge", purpose: "Reviews.", prompt: links });
+  const judge = () => subagentRolesOf(project.store, host.id).find(({ name }) => name === "judge")!;
+  const expected = links.replaceAll("tmb-doc-review/references/toolchain", "tmb-review/references/toolchain");
+  expect(judge().prompt).toStartWith(expected);
+  for (let pass = 0; pass < 2; pass++) {
+    files.setUp(project.dir, SKILLS);
+    expect(existsSync(main("tmb-code-review"))).toBe(false);
+    expect(existsSync(main("tmb-doc-review"))).toBe(false);
+    expect(existsSync(path.join(path.dirname(audit), "toolchain.md"))).toBe(false);
+    expect(readFileSync(edited, "utf8")).toBe(custom);
+    expect(readFileSync(audit, "utf8")).toBe("My audit.");
+    const roles = subagentRolesOf(project.store, host.id);
+    expect(judge().prompt).toStartWith(expected);
+    expect(roles.find(({ name }) => name === "custom")!.prompt).toStartWith("Use tmb-system-review and tmb-review (references/code-review.md).");
+    const role = roles.find(({ name }) => name === "reviewer")!;
+    expect(role.skills).toEqual(["tmb-review"]);
+    for (const kind of ["code", "doc", "system"]) {
+      const route = `references/${kind}-review.md`;
+      expect(readFileSync(main("tmb-review"), "utf8")).toContain(route);
+      expect(existsSync(path.join(path.dirname(main("tmb-review")), route))).toBe(true);
+    }
+  }
+});
+
+test.each(HOSTS)("retains role targets through a review name collision on $id", (host) => {
+  const files = host.parts.skillFiles;
+  files.write(project.dir, formerReviews);
+  const replacement = files.filePath(project.dir, "tmb-review");
+  put(replacement, "Personal review.");
+  const prompt = "Read [guide](tmb-doc-review/SKILL.md) and use tmb-system-review.";
+  project.store.createRole(HUMAN, { name: "judge", purpose: "Reviews.", prompt });
+  const judge = () => subagentRolesOf(project.store, host.id).find(({ name }) => name === "judge")!;
+  for (let pass = 0; pass < 2; pass++) {
+    files.setUp(project.dir, SKILLS);
+    expect(judge().prompt).toStartWith(prompt);
+    const roles = subagentRolesOf(project.store, host.id);
+    const reviewer = roles.find(({ name }) => name === "reviewer")!;
+    expect(reviewer.skills).toEqual(["tmb-code-review", "tmb-doc-review"]);
+    host.parts.roleFiles.setUp(project.dir, roles);
+    const rendered = readFileSync(host.parts.roleFiles.filePath(project.dir, "reviewer"), "utf8");
+    expect(rendered).toContain("Start with tmb-code-review");
+    expect(rendered).toContain("tmb-doc-review");
+    expect(rendered).not.toContain("tmb-review");
+    const load = roleSkillsText(project.dir, host.id, SUBAGENT_ROLES.find(({ name }) => name === "reviewer")!);
+    expect(load).toContain("Load the skills tmb-code-review, tmb-doc-review");
+    expect(load).not.toContain(replacement);
+    expect(readFileSync(replacement, "utf8")).toBe("Personal review.");
+    for (const { name } of formerReviews) expect(existsSync(files.filePath(project.dir, name))).toBe(true);
+  }
+  rmSync(replacement);
+  files.setUp(project.dir, SKILLS);
+  expect(judge().prompt).toStartWith("Read [guide](tmb-review/references/doc-review.md) and use tmb-review (references/system-review.md).");
+});
+
+test.each(HOSTS)("reports a review collision with no shipped fallback on $id", (host) => {
+  const file = host.parts.skillFiles.filePath(project.dir, "tmb-review");
+  put(file, "Personal review.");
+  const roles = subagentRolesOf(project.store, host.id);
+  host.parts.roleFiles.setUp(project.dir, roles);
+  const rendered = readFileSync(host.parts.roleFiles.filePath(project.dir, "reviewer"), "utf8");
+  expect(rendered).toContain("Review skill conflict");
+  expect(rendered).not.toContain("Start with tmb-review");
+  expect(roles.find(({ name }) => name === "reviewer")!.skills ?? []).not.toContain("tmb-review");
+  expect(readFileSync(file, "utf8")).toBe("Personal review.");
+});
+
+test.each(HOSTS)("a directory in place of the review skill blocks review at startup on $id", (host) => {
+  mkdirSync(host.parts.skillFiles.filePath(project.dir, "tmb-review"), { recursive: true });
+  expect(sessionStartContext(project.dir, false, host.id)).toContain("Review skill conflict");
+});
+
+test.each(HOSTS)("routes normal Planner and Reviewer sessions around personal review skills on $id", (host) => {
+  const files = host.parts.skillFiles;
+  put(files.filePath(project.dir, "tmb-review"), "Personal review.");
+  for (const shipped of [false, true]) {
+    if (shipped) files.write(project.dir, formerReviews);
+    for (const role of ["planner", "reviewer"]) {
+      project.set("host_roles", { [host.id]: role });
+      const split = sessionRole(project.dir, host.id);
+      const combined = sessionStartContext(project.dir, false, host.id);
+      expect(combined).toContain(split);
+      expect(split).not.toContain("tmb-review");
+      if (!shipped) expect(split).toContain("Review skill conflict");
+      else {
+        expect(split).toContain("tmb-doc-review");
+        expect(split).toContain(role === "planner" ? "tmb-system-review" : "Start with tmb-code-review");
+      }
+    }
+  }
+});
+
+test.each(HOSTS)("diagnoses a missing legacy route in a created role on $id", (host) => {
+  const file = host.parts.skillFiles.filePath(project.dir, "tmb-review");
+  put(file, "Personal review.");
+  project.store.createRole(HUMAN, { name: "judge", purpose: "Reviews.", prompt: "Follow tmb-code-review." });
+  const role = subagentRolesOf(project.store, host.id).find(({ name }) => name === "judge")!;
+  expect(role.prompt).toContain("Review skill conflict");
+  expect(role.prompt).not.toContain("tmb-review");
+  expect(roleSkillsText(project.dir, host.id, role)).not.toContain(file);
 });
