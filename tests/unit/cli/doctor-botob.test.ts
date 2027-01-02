@@ -302,6 +302,18 @@ describe("doctor on main chats that tmb registers by itself", () => {
     expect(say).toContain("registers at the first prompt after tmb's next update of BoToB");
   });
 
+  test("names the chat and how to fix a store BoToB could not open or make", () => {
+    const chat = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
+    const id = open(chat);
+    const at = Date.now();
+    new ChatRefusal(path.join(stateDir, "botob-releases"), "loud", chat).keep({
+      count: 1, at, reason: "store_unavailable", program: botobProgramIdentity(home),
+    });
+    const [finding] = look([chat]);
+    expect(finding!.summary).toContain(`The last try for ${id}, at ${new Date(at).toISOString()}, failed: BoToB could not open or make its store.`);
+    expect(finding!.summary).toContain("Check that its data folder (`~/.btb`, unless `BTB_HOME` names another) is yours, that you can write to it, and that it holds only BoToB's files.");
+  });
+
   test("names a registered chat that started again since, by the moment its start hook kept, until it is registered again", () => {
     const chat = "5dc26009-2d7d-45f6-b08b-6130dbec0311";
     const id = open(chat);

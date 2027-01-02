@@ -11,7 +11,7 @@ import { botobEnrollmentHandoff } from "../../../src/cli/program/botob-enrollmen
 import { botobServiceIdentity, type BotobRuntime } from "../../../src/cli/program/botob-runtime.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { openRecord, type TestRecord, withRecordAt } from "../../lib/record.ts";
-import { BTB_BUILD, BTB_CAPABILITIES, BTB_CAPABILITIES_EXIT_ZERO, BTB_CAPABILITIES_V2, BTB_VERSION, builtEnrollmentHelper, capabilitiesAnswer, claudeEnrollmentAnswer, enrollmentAnswer, placeSharedBtb, startCodex } from "../../lib/shared-btb.ts";
+import { BTB_BUILD, BTB_CAPABILITIES, BTB_CAPABILITIES_EXIT_ZERO, BTB_CAPABILITIES_V2, BTB_VERSION, builtEnrollmentHelper, capabilitiesAnswer, claudeEnrollmentAnswer, enrollmentAnswer, placeSharedBtb, runtimeAnswer, startCodex } from "../../lib/shared-btb.ts";
 import { type ClaudeHook, standInClaude } from "../../lib/stand-in-claude.ts";
 import { until } from "../../lib/stand-in-process.ts";
 import { type StandInBtb, standInBtb } from "../../lib/stand-in-btb.ts";
@@ -699,6 +699,26 @@ describe("Claude Code enrollment", () => {
       expect([f.enrollments().length, f.claude.lists()]).toEqual([1, lists]);
     });
 
+    test("the first chat registers when the stand-in starts without a store", async () => {
+      open();
+      const f = fixture();
+      f.shared.answer("runtime", runtimeAnswer({
+        store: { state: "absent" },
+        compatibility: { client_store: "not_applicable", server_store: "not_applicable" },
+      }));
+      f.shared.answer("capabilities", capabilitiesAnswer(BTB_CAPABILITIES_EXIT_ZERO));
+      writeFileSync(path.join(f.home, "stand-in-btb", "enroll.sh"), 'mkdir -m 700 "$BTB_HOME"\n');
+      expect(existsSync(f.env.BTB_HOME)).toBe(false);
+      expect(f.run()).toMatchObject({ out: "", err: "", status: 0 });
+      expect(f.enrollments()).toEqual([{
+        args: "enroll --json --binding-ref --exit-zero --no-migrate", botobHome: f.env.BTB_HOME, locked: false, input: JSON.stringify(f.input),
+      }]);
+      expect(existsSync(f.env.BTB_HOME)).toBe(true);
+      await until(() => bindingOf() !== null);
+      expect(bindingOf()).toMatchObject({ hostSessionId: chat, name: `cc-${chat}`, bindingRef: reference, scope: project });
+      await until(() => f.answers().length === 0);
+    });
+
     test.each([["a subfolder", "project/src/deep"], ["a repo below the project", "project/shop"], ["a task's worktree", "project/.tmb/worktrees/one"], ["a worktree beside the project", "beside"]])("a prompt whose agent works in %s registers the chat for the project's own folder, with the event unread and its standard error kept", async (_name, place) => {
       open();
       const f = fixture();
@@ -989,10 +1009,11 @@ describe("Claude Code enrollment", () => {
       return { startFile, keptStart, prepare, asked, clock, home, stateDir, program, files: () => (existsSync(results) ? readdirSync(results) : []), results, refusals, keptFile, kept };
     }
 
-    test("hands over the shared program with its folders and one private answer file", async () => {
+    test.each(["ready", "empty"])("hands over the shared program with its folders and one private answer file when the runtime is %s", async (status) => {
       open();
-      const f = fixture({ env: { TMB_HANDED_OVER: "1", KEPT: "yes" } });
+      const f = fixture({ status, env: { TMB_HANDED_OVER: "1", KEPT: "yes" } });
       const given = await f.prepare();
+      expect(f.files()).toHaveLength(1);
       const [file] = f.files();
       expect(given).toMatchObject({
         file: "/bin/sh", args: ["/bin/sh", "-c", 'exec "$0" enroll --json --binding-ref --no-migrate > "$1"', f.program, path.join(f.results, file!)],
@@ -1048,7 +1069,6 @@ describe("Claude Code enrollment", () => {
       ["a chat the host does not show as the user's", { isUserChat: false }, () => {}],
       ["a blocked program", { status: "blocked" }, () => {}],
       ["a program that cannot register Claude Code's chats", { capabilities: BTB_CAPABILITIES }, () => {}],
-      ["a store that is not made yet", { status: "empty" }, () => {}],
       ["a check that took the time there is", { slowMs: 2_000 }, () => {}],
       ["a program that is missing", {}, ({ program }) => rmSync(program)],
       ["a program others can write", {}, ({ program }) => chmodSync(program, 0o777)],
@@ -1086,10 +1106,20 @@ describe("Claude Code enrollment", () => {
         expect([await isTried({ laterMs: HOUR - 30_000 }), await isTried({ laterMs: HOUR }), await isTried({ laterMs: HOUR + 60_000 }), await isTried({ laterMs: 2 * HOUR + 1_000 })]).toEqual([false, true, false, true]);
       });
 
+      test("an older store_missing refusal leaves the next prompt free to try at once", async () => {
+        open();
+        await tries(2);
+        expect(await isTried()).toBe(false);
+        const f = fixture({ status: "empty" });
+        writeFileSync(f.keptFile, JSON.stringify({ ...f.kept(), reason: "store_missing" }));
+        expect(new ChatRefusal(path.join(f.stateDir, "botob-releases"), "claude-code", chat).read()).toBeNull();
+        expect(await f.prepare()).not.toBeNull();
+        expect(f.kept()).toMatchObject({ count: 1, reason: "no_answer" });
+      });
+
       test.each<[string, string, Given, object]>([
         ["a program without the capability", "capability_missing", { capabilities: BTB_CAPABILITIES }, { chats: 1, programs: 1 }],
         ["a program that is blocked", "store_unusable", { status: "blocked", code: "store_unusable" }, { chats: 1, programs: 1 }],
-        ["a store that is not made yet", "store_missing", { status: "empty" }, { chats: 1, programs: 1 }],
         ["checks that took too long", "out_of_time", { slowMs: 2_000 }, { chats: 1 }],
         ["a chat that is not proven", "chat_unproven", { isUserChat: false }, { chats: 1, programs: 0 }],
       ])("%s costs two prompts a try, later ones nothing, and the reason is kept", async (_name, reason, given, asked) => {

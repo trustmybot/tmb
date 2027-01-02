@@ -104,7 +104,6 @@ export async function prepareDirectBotobEnrollment(
     if (!selected.capabilities.includes(botobEnrollment.capability)) return failed("capability_missing", occurredMs);
     enrollmentResultsDirectory(managedDir, true);
     if ("reason" in rememberBotobHome(stateDir, botobHome)) return null;
-    if (selected.status === "empty") return failed("store_missing", occurredMs);
     if (readDirectChat(context, adapter.id, managedDir) === null) return null;
 
     const nonce = randomBytes(16).toString("hex");
