@@ -3,7 +3,9 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFi
 import path from "node:path";
 import { takeLock } from "../../engine/index.ts";
 import { homeFolder, isObject } from "../common/index.ts";
-import { type QuotaProbe, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
+import { type QuotaProbe, type QuotaWindow, quotaWindow, type SubscriptionQuota } from "../host-adapter.ts";
+
+type Snapshot = SubscriptionQuota & { damaged?: boolean } & Partial<Record<"five_hour" | "weekly", QuotaWindow & { observedAt?: number }>>;
 
 export function statusLineSource(command: string, overrides: readonly string[]) {
   async function identity(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<string> {
@@ -35,17 +37,27 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
   }
 
   // Rebuild the public result on both paths. Neither the status line nor the file is trusted.
-  function normalize(input: unknown, account: string, observedAt: number, stored: boolean): SubscriptionQuota {
+  function normalize(input: unknown, account: string, observedAt: number, stored: boolean, repair = false): Snapshot {
     const now = Date.now();
     if (!isObject(input) || !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now) throw new Error("Invalid observation");
-    const quota: SubscriptionQuota = { account, source: "claude-code statusLine", observedAt };
+    const quota: Snapshot = { account, source: "claude-code statusLine", observedAt };
     for (const key of ["five_hour", "weekly"] as const) {
       const window = input[!stored && key === "weekly" ? "seven_day" : key];
       if (window == null) continue;
-      if (!isObject(window)) throw new Error("Invalid window");
-      if (stored && typeof window.resetAt !== "number") throw new Error("Missing reset time");
-      const seconds = stored ? Number(window.resetAt) / 1000 : window.resets_at;
-      quota[key] = quotaWindow(stored ? window.used : window.used_percentage, seconds, key === "weekly" ? 10080 : 300, now);
+      try {
+        if (!isObject(window)) throw new Error("Invalid window");
+        if (stored && typeof window.resetAt !== "number") throw new Error("Missing reset time");
+        const seconds = stored ? Number(window.resetAt) / 1000 : window.resets_at;
+        const at = stored && window.observedAt !== undefined ? window.observedAt : observedAt;
+        if (typeof at !== "number" || !Number.isSafeInteger(at) || at <= 0 || at > observedAt) throw new Error("Invalid window time");
+        // Validate against receipt time so a subsequent reset retires only this window.
+        const checked = quotaWindow(stored ? window.used : window.used_percentage, seconds, key === "weekly" ? 10080 : 300, at);
+        if (checked.resetAt > now) quota[key] = at === observedAt ? checked : { ...checked, observedAt: at };
+      } catch (error) {
+        if (!repair) throw error;
+        // A corrupt sibling must neither erase a valid peak nor block a replacement.
+        quota.damaged = true;
+      }
     }
     if (!quota.five_hour && !quota.weekly) throw new Error("Missing quota");
     return quota;
@@ -67,13 +79,13 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     }
   }
 
-  function storedQuota(contents: string): SubscriptionQuota {
+  function storedQuota(contents: string, repair = false): Snapshot {
     const saved: unknown = JSON.parse(contents);
     if (!isObject(saved) || typeof saved.account !== "string" || !/^[a-f0-9]{64}$/u.test(saved.account) ||
         saved.source !== "claude-code statusLine" || typeof saved.observedAt !== "number") {
       throw new Error("Invalid quota snapshot");
     }
-    return normalize(saved, saved.account, saved.observedAt, true);
+    return normalize(saved, saved.account, saved.observedAt, true, repair);
   }
 
   async function recordSnapshot(stdin: string, env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<void> {
@@ -95,20 +107,34 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
       const quota = normalize(input.rate_limits, account, observedAt, false);
       const contents = snapshotContents(file);
       if (contents !== undefined) {
-        let previous: SubscriptionQuota | undefined;
+        let previous: Snapshot | undefined;
         try {
-          previous = storedQuota(contents);
+          previous = storedQuota(contents, true);
         } catch {
           // Only invalid cache contents are replaceable. File access errors must propagate.
         }
-        if (previous && previous.observedAt > observedAt) return;
-        if (previous?.observedAt === observedAt && previous.account === account) {
-          // Neither report is newer. Keep each higher reading with its own reset.
+        if (previous && previous.observedAt > observedAt) {
+          if (!previous.damaged) return;
+          quota.observedAt = previous.observedAt;
+          for (const key of ["five_hour", "weekly"] as const) {
+            const current = quota[key];
+            if (current) quota[key] = { ...current, observedAt };
+          }
+        }
+        if (previous?.account === account) {
+          // Receipt order does not imply usage order within a reset.
           for (const key of ["five_hour", "weekly"] as const) {
             const prior = previous[key];
             const current = quota[key];
-            if (prior && (!current || prior.used > current.used ||
-                (prior.used === current.used && prior.resetAt > current.resetAt))) quota[key] = prior;
+            if (!prior) continue;
+            if (!current) {
+              quota[key] = { ...prior, observedAt: prior.observedAt ?? previous.observedAt };
+            } else if (prior.resetAt === current.resetAt) {
+              current.used = Math.max(current.used, prior.used);
+            } else if (previous.observedAt === observedAt && (prior.used > current.used ||
+                (prior.used === current.used && prior.resetAt > current.resetAt))) {
+              quota[key] = prior;
+            }
           }
         }
       }
@@ -126,6 +152,8 @@ export function statusLineSource(command: string, overrides: readonly string[]) 
     const account = await identity(env, probe);
     const quota = storedQuota(contents);
     if (quota.account !== account) throw new Error("Account mismatch");
+    // Routing checks a single timestamp. All retained evidence must be fresh.
+    quota.observedAt = Math.min(quota.five_hour?.observedAt ?? quota.observedAt, quota.weekly?.observedAt ?? quota.observedAt);
     return quota;
   }
   return { readSnapshot, recordSnapshot };

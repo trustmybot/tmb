@@ -206,3 +206,48 @@ test.skipIf(process.platform === "win32")("refresh rejects a dangling snapshot s
   symlinkSync(path.join(home, "missing"), file);
   await expect(source.recordSnapshot(status, env, async () => auth)).rejects.toThrow("Unsafe quota file");
 });
+
+for (const live of ["weekly", "five_hour"] as const) {
+  for (const gap of [0, 10]) test(`delayed report preserves live ${live} cap after sibling reset (gap=${gap})`, async () => {
+    const now = (resets - 600) * 1000;
+    setSystemTime(new Date(now));
+    const key = live === "weekly" ? "seven_day" : live;
+    const other = live === "weekly" ? "five_hour" : "seven_day";
+    const gate = Promise.withResolvers<typeof auth>();
+    const earlier = source.recordSnapshot(JSON.stringify({ rate_limits: {
+      [key]: { used_percentage: 89, resets_at: resets },
+    } }), env, () => gate.promise);
+    setSystemTime(new Date(now + gap));
+    await source.recordSnapshot(JSON.stringify({ rate_limits: {
+      [key]: { used_percentage: 90, resets_at: resets },
+      [other]: { used_percentage: 2, resets_at: resets - 599 },
+    } }), env, async () => auth);
+    setSystemTime(new Date(now + 1001));
+    gate.resolve(auth);
+    await earlier;
+    const result = await source.readSnapshot(env, async () => auth);
+    expect(result[live]?.used).toBe(90);
+    expect(result.observedAt).toBe(now + gap);
+  });
+}
+
+test("later lower usage cannot erase a peak or refresh a missing window", async () => {
+  const now = Date.now();
+  setSystemTime(new Date(now));
+  await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+  setSystemTime(new Date(now + 10));
+  await source.recordSnapshot(status, env, async () => auth);
+  expect((await source.readSnapshot(env, async () => auth)).weekly?.used).toBe(90);
+  setSystemTime(new Date(now + 300_011));
+  await source.recordSnapshot(JSON.stringify({ rate_limits: { five_hour: JSON.parse(status).rate_limits.five_hour } }), env, async () => auth);
+  expect((await source.readSnapshot(env, async () => auth)).observedAt).toBe(now + 10);
+});
+
+test("a cap published during Claude authentication is visible to that reader", async () => {
+  await source.recordSnapshot(status, env, async () => auth);
+  const gate = Promise.withResolvers<typeof auth>();
+  const reading = source.readSnapshot(env, () => gate.promise);
+  await source.recordSnapshot(status.replace("42.5", "90"), env, async () => auth);
+  gate.resolve(auth);
+  expect((await reading).weekly?.used).toBe(90);
+});
