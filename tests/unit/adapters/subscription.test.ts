@@ -45,7 +45,9 @@ beforeEach(() => {
         const result = method === "initialize" ? {userAgent:"fixture"} :
           method === "account/read" ? {account:JSON.parse(process.env.ACCOUNT)} :
           {rateLimits:JSON.parse(process.env.LIMITS)};
+        if (method === "account/read" && process.env.BEFORE) console.log(process.env.BEFORE);
         console.log(JSON.stringify({id,result}));
+        if (method === "account/read" && process.env.AFTER) console.log(process.env.AFTER);
       }
     `, { mode: 0o700 });
   }
@@ -61,6 +63,42 @@ test("app-server verifies subscription and maps windows by duration", async () =
   expect(result).toEqual({ account: expect.stringMatching(/^[a-f0-9]{64}$/u), source: "codex app-server", observedAt: expect.any(Number),
     five_hour: { used: 15, resetAt: resets * 1000 }, weekly: { used: 100, resetAt: resets * 1000 } });
   if ("observedAt" in result) expect(result.observedAt).toBeGreaterThanOrEqual(start);
+});
+
+const workspacePlan = "self_serve_business_prolite";
+const ready = { reason: "workspaceRoutingReady", authMode: "chatgpt", planType: workspacePlan };
+const update = { method: "account/updated", params: ready };
+
+for (const order of ["before", "after", "without"]) {
+  test(`Codex accepts weekly-only workspace quota (routing readiness: ${order})`, async () => {
+    env.ACCOUNT = JSON.stringify({ ...account, planType: workspacePlan });
+    env.LIMITS = JSON.stringify({ limitId: "codex", planType: workspacePlan, primary: null, secondary: limits.primary });
+    if (order !== "without") env[order.toUpperCase()] = JSON.stringify(update);
+    const quota = await readSubscriptionQuota("codex", env);
+    expect(quota).toMatchObject({ weekly: { used: 100, resetAt: resets * 1000 } });
+    expect(quota).not.toHaveProperty("five_hour");
+  });
+}
+
+test("Codex accepts only matching routing readiness during the account check", async () => {
+  const params = { ...ready, planType: account.planType };
+  const matching = { ...update, params };
+  env.BEFORE = JSON.stringify(matching);
+  expect(await readSubscriptionQuota("codex", env)).toHaveProperty("weekly.used", 100);
+  for (const invalid of [
+    update, { method: "account/unknown" }, { method: update.method }, { ...matching, id: 2 },
+    { ...matching, result: {} }, { ...matching, error: {} },
+    ...[null, {}, { reason: ready.reason, authMode: ready.authMode }, { ...params, reason: "accountChanged" }, { ...params, reason: "unknown" },
+      { ...params, authMode: "apiKey" }, { ...params, planType: null }, { ...params, workspaceId: "other" }]
+      .map((params) => ({ ...update, params })),
+  ]) {
+    const message = JSON.stringify(invalid);
+    for (const sequence of [{ BEFORE: message }, { BEFORE: JSON.stringify(matching), AFTER: message }]) {
+      expect(await readSubscriptionQuota("codex", { ...env, ...sequence })).toHaveProperty("reason");
+    }
+  }
+  env.LIMITS = JSON.stringify({ ...limits, planType: workspacePlan });
+  expect(await readSubscriptionQuota("codex", env)).toHaveProperty("reason");
 });
 
 test("unknown accounts, invalid limits and unsupported hosts yield only safe reasons", async () => {
