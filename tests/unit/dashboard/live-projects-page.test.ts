@@ -224,6 +224,36 @@ describe("projects that changed together", () => {
   });
 });
 
+describe("lines from the chosen project to its groups", () => {
+  const chosen = { left: 100, right: 400, top: 60, bottom: 160 };
+  const lines = (...heights: number[]): string[] => linesOf({
+    sections: [], links: [], chosen,
+    groups: heights.map((y) => ({ left: 460, right: 900, top: y - 20, bottom: y + 60 })),
+  }).tree;
+
+  test("shares the stem and each stretch of the trunk across groups above and below", () => {
+    expect(lines(140, 70, 150, 50).flatMap((path) => path.split(/(?=M)/))).toEqual([
+      "M400 100H422",
+      "M422 100Q430 100 430 92V58Q430 50 438 50H460",
+      "M430 78Q430 70 438 70H460",
+      "M422 100Q430 100 430 108V142Q430 150 438 150H460",
+      "M430 132Q430 140 438 140H460",
+    ]);
+  });
+
+  test("goes straight across to a level group and fits the bends to the groups just above and below", () => {
+    expect(lines(108, 100, 94).flatMap((path) => path.split(/(?=M)/))).toEqual([
+      "M400 100H460",
+      "M427 100Q430 100 430 97V97Q430 94 433 94H460",
+      "M426 100Q430 100 430 104V104Q430 108 434 108H460",
+    ]);
+  });
+
+  test("draws no stem without a group", () => {
+    expect(lines()).toEqual([]);
+  });
+});
+
 describe("what Live shows now", () => {
   test("stands in one fold, closed at first, that says how many conversations are live and tasks are open", () => {
     const live = { ...conversation, session_ids: ["S"], repos: [], launch_folder: null, ended_at: null, live_by: "connection" } as const;

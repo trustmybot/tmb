@@ -1,5 +1,5 @@
-// Where the lines between the Live page's projects run, from where their cards stand: a tree from each heading to its cards, a curve from
-// the chosen card to each of its groups, and a dashed line, in a lane of its own in the gutter, between two projects that changed together.
+// Where the lines between the Live page's projects run, from where their cards stand: a tree from each heading to its cards, branches
+// from the chosen card to its groups, and a dashed line, in a lane of its own in the gutter, between two projects that changed together.
 type Side = { left: number; right: number; top: number; bottom: number };
 export type Card = Side & { name: string };
 export type Link = { a: string; b: string; count: number };
@@ -9,7 +9,7 @@ export type Lines = { tree: string[]; together: { paths: string[]; count: number
 const TRUNK_X = 10;
 const TRUNK_GAP = 4;
 const BEND = 8;
-/** How far down a card its tree line and its curves meet it, at most: level with its logo. */
+/** How far down a card the tree and group lines meet it, at most: level with its logo. */
 const CARD_LINE_Y = 40;
 /** How far from a card's edge a dashed line meets it, clear of the tree's line. */
 const DASH_FROM_BOTTOM = 16;
@@ -41,20 +41,45 @@ export function lanesOf(names: readonly string[], links: readonly Link[]): Span[
 
 export const laneCount = (spans: readonly { lane: number }[]): number => Math.max(0, ...spans.map(({ lane }) => lane + 1));
 
+const turnToCard = (x: number, y: number, left: number, bend: number) => `Q${x} ${y} ${x + bend} ${y}H${left}`;
+
 function treeOf({ headingBottom, cards }: LinesIn['sections'][number]): string[] {
   let top = headingBottom + TRUNK_GAP;
   return cards.map((card) => {
     const y = lineY(card);
-    const path = `M${TRUNK_X} ${top}V${y - BEND}Q${TRUNK_X} ${y} ${TRUNK_X + BEND} ${y}H${card.left}`;
+    const path = `M${TRUNK_X} ${top}V${y - BEND}${turnToCard(TRUNK_X, y, card.left, BEND)}`;
     top = y - BEND;
     return path;
   });
 }
 
-function curveTo(chosen: Side, group: Side): string {
-  const [y1, y2] = [lineY(chosen), group.top + Math.min((group.bottom - group.top) / 2, CARD_LINE_Y / 2)];
-  const middle = (chosen.right + group.left) / 2;
-  return `M${chosen.right} ${y1}C${middle} ${y1} ${middle} ${y2} ${group.left} ${y2}`;
+function groupLines(chosen: Side, groups: Side[]): string[] {
+  const first = groups[0];
+  if (!first) return [];
+
+  const y = lineY(chosen);
+  const x = (chosen.right + first.left) / 2;
+  const targets = groups.map(({ top, bottom, left }) => {
+    const targetY = top + Math.min((bottom - top) / 2, CARD_LINE_Y / 2);
+    return { y: targetY, left, bend: Math.min(BEND, Math.abs(targetY - y) / 2) };
+  });
+  let stemEnd = targets.find((target) => target.y === y)?.left ?? chosen.right;
+  const branches: string[] = [];
+  for (const direction of [-1, 1]) {
+    const side = targets.filter((target) => direction * (target.y - y) > 0).sort((a, b) => direction * (a.y - b.y));
+    const last = side.pop();
+    if (!last) continue;
+
+    // Leave room for the nearest branch's bend, then carry the trunk to the farthest group just once.
+    const bend = side[0]?.bend ?? last.bend;
+    stemEnd = Math.max(stemEnd, x - bend);
+    branches.push(`M${x - bend} ${y}Q${x} ${y} ${x} ${y + direction * bend}V${last.y - direction * last.bend}${turnToCard(x, last.y, last.left, last.bend)}`);
+    for (const target of side) {
+      branches.push(`M${x} ${target.y - direction * target.bend}${turnToCard(x, target.y, target.left, target.bend)}`);
+    }
+  }
+  // Paint the junctions together so the translucent stroke does not darken where branches meet.
+  return [`M${chosen.right} ${y}H${stemEnd}${branches.join('')}`];
 }
 
 export function linesOf({ sections, links, chosen, groups }: LinesIn): Lines {
@@ -62,7 +87,7 @@ export function linesOf({ sections, links, chosen, groups }: LinesIn): Lines {
   const spans = lanesOf(cards.map(({ name }) => name), links);
   const lanes = laneCount(spans);
   return {
-    tree: [...sections.flatMap(treeOf), ...(chosen === null ? [] : groups.map((group) => curveTo(chosen, group)))],
+    tree: [...sections.flatMap(treeOf), ...(chosen === null ? [] : groupLines(chosen, groups))],
     together: spans.map(({ from, to, lane, count }) => {
       const [upper, lower] = [cards[from]!, cards[to]!];
       const x = upper.left - ((upper.left - TRUNK_X) * (lane + 1)) / (lanes + 1);
