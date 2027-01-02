@@ -135,6 +135,7 @@ test("dispatch rechecks Claude after a slow Codex probe and rejects stale Codex 
   setSystemTime(new Date(now));
   try {
     const quota = (used: number) => ({
+      program: "/fixture/claude",
       account: "a".repeat(64), source: "fake", observedAt: Date.now(), weekly: { used, resetAt: now + 900_000 },
     });
     let claude = quota(42);
@@ -152,7 +153,8 @@ test("dispatch rechecks Claude after a slow Codex probe and rejects stale Codex 
         await ready.promise;
         setSystemTime(new Date(now + 10));
         claude = quota(90);
-        return { account: "a".repeat(64), source: "fake", observedAt: now - 300_000, weekly: { used: 1, resetAt: now + 900_000 } };
+        return { program: "/fixture/codex", account: "a".repeat(64), source: "fake", observedAt: now - 300_000,
+          weekly: { used: 1, resetAt: now + 900_000 } };
       });
     await expect(plan).rejects.toThrow(/weekly 90%.*codex: stale|codex: stale.*weekly 90%/);
   } finally {
@@ -165,16 +167,22 @@ test("dispatch follows earlier and later resets at unchanged usage on retries", 
   setSystemTime(new Date(now));
   try {
     record.set("host_roles", { "claude-code": "planner", codex: "planner" });
-    record.set("quota_balancer", { enabled: true });
     const task = appendOpenTask(record.store, record.dir, { kind: "agent", role: "planner", host: "codex" });
+    const legacy = await dispatchPlan(use => use(record.store), record.dir,
+      { role: "worker", prompt: "task_id=" + task, host: "codex" }, undefined, undefined, {},
+      async () => { throw new Error("Legacy start should not probe quota"); });
+    expect(legacy?.argv[0]).toBe("codex");
+    record.set("quota_balancer", { enabled: true });
     for (const minutes of [30, 10, 40]) {
       const plan = await dispatchPlan(use => use(record.store), record.dir, { role: "worker", prompt: "task_id=" + task },
         undefined, undefined, {}, async (host) => ({
+          program: host === "codex" ? "/fixture/codex" : "/fixture/claude",
           account: "a".repeat(64), source: "fake", observedAt: now,
           weekly: host === "codex" ? { used: 50, resetAt: now + minutes * 60_000 }
             : { used: 50, resetAt: now + 60_000, scoringResetAt: now + 20 * 60_000 },
         }));
       expect(plan?.host).toBe(minutes < 20 ? "codex" : "claude-code");
+      expect(plan?.argv[0]).toBe(minutes < 20 ? "/fixture/codex" : "/fixture/claude");
     }
   } finally {
     setSystemTime();

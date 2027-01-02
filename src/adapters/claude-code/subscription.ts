@@ -9,6 +9,7 @@ import { readCliQuota } from "./cli-quota.ts";
 export const OAUTH_TOKEN_VARIABLE = "CLAUDE_CODE_OAUTH_TOKEN";
 
 class UnverifiedSubscription extends Error {}
+class ProgramUnavailable extends Error {}
 
 const windows = ["five_hour", "weekly"] as const;
 const RESET_TOLERANCE_MS = 5 * 60 * 1000;
@@ -88,7 +89,7 @@ export function statusLineSource(command: string, overrides: readonly string[], 
     });
     if (hasOverride) throw new Error("Provider override");
     const program = programOnAbsolutePath(command, env.PATH);
-    if (!program) throw new Error("Host unavailable");
+    if (!program) throw new ProgramUnavailable("Claude Code is unavailable. Put claude in a folder listed by its absolute path in PATH. Relative entries are skipped.");
     // Claude Code reports a signed-out account as JSON with exit status 1.
     const auth = await probe(program, ["auth", "status", "--json"], env, undefined, explainIgnoredToken
       ? (code, result) => code === 1 && isObject(result) && result.loggedIn === false
@@ -303,7 +304,8 @@ export function statusLineSource(command: string, overrides: readonly string[], 
   }
 
   async function readSnapshot(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<SubscriptionQuota> {
-    return recheckSnapshot(env, (await identity(env, probe)).account);
+    const { account, program } = await identity(env, probe);
+    return { ...recheckSnapshot(env, account), program };
   }
 
   async function readQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe) {
@@ -312,13 +314,14 @@ export function statusLineSource(command: string, overrides: readonly string[], 
     try {
       signedIn = await identity(subscriptionEnv, probe, Boolean(token));
     } catch (error) {
+      if (error instanceof ProgramUnavailable) return { reason: error.message };
       if (token && error instanceof UnverifiedSubscription) {
         return { reason: `Quota Balancer does not use ${OAUTH_TOKEN_VARIABLE}. Sign in with claude auth login.` };
       }
       throw error;
     }
     const quota = await readCliQuota(signedIn, subscriptionEnv, probe);
-    const readCurrentSnapshot = () => recheckSnapshot(env, signedIn.account);
+    const readCurrentSnapshot = () => ({ ...recheckSnapshot(env, signedIn.account), program: signedIn.program });
     if (!quota) return { quota: readCurrentSnapshot(), recheck: readCurrentSnapshot };
     if (quota.five_hour && quota.weekly) return { quota };
     const recheck = () => {
@@ -336,12 +339,12 @@ export function statusLineSource(command: string, overrides: readonly string[], 
     return reading === quota ? { quota } : { quota: reading, recheck };
   }
 
-  function recheckSnapshot(env: NodeJS.ProcessEnv, account: string): SubscriptionQuota {
+  function recheckSnapshot(env: NodeJS.ProcessEnv, account: string): Omit<SubscriptionQuota, "program"> {
     const contents = quotaContents(snapshotFile(env, false));
     if (contents === undefined) throw new Error("Missing quota snapshot");
     const saved = storedQuota(contents);
     if (saved.account !== account) throw new Error("Account mismatch");
-    const quota: SubscriptionQuota = { account, source: saved.source, observedAt: saved.observedAt };
+    const quota: Omit<SubscriptionQuota, "program"> = { account, source: saved.source, observedAt: saved.observedAt };
     for (const key of windows) {
       const readings = saved[key];
       if (!readings.length) continue;

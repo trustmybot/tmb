@@ -159,18 +159,27 @@ test.each([
   const login = { ...cliEnv(), ...agyEnv(agyReport(Date.now())) };
   const relative = path.relative(process.cwd(), home);
   expect(path.isAbsolute(relative)).toBe(false);
-  expect(await probeSubscriptionQuota(host, { ...login, PATH: relative })).toHaveProperty("reason");
+  expect(await probeSubscriptionQuota(host, { ...login, PATH: relative }))
+    .toHaveProperty("reason", expect.stringContaining("absolute path"));
   mkdirSync(path.join(home, "decoy"));
   writeFileSync(path.join(home, "decoy", command), `#!${process.execPath}\nprocess.exit(1);\n`, { mode: 0o700 });
   expect(await probeSubscriptionQuota(host, { ...login, PATH: [path.join(relative, "decoy"), home].join(path.delimiter) }))
-    .toHaveProperty("source", quotaSource);
+    .toMatchObject({ source: quotaSource, program: path.join(home, command) });
+});
+
+test("Claude refuses a fresh status line reading when no absolute PATH entry has its executable", async () => {
+  await recordClaudeQuota(status, env);
+  expect(await readSubscriptionQuota("claude-code", env)).toHaveProperty("source", "claude-code statusLine");
+  const relative = path.relative(process.cwd(), home);
+  expect(await readSubscriptionQuota("claude-code", { ...env, PATH: relative }))
+    .toHaveProperty("reason", expect.stringContaining("absolute path"));
 });
 
 test("Antigravity selects the model's quota group at dispatch", async () => {
   const now = Date.now();
   setSystemTime(new Date(now));
   const reading = await probeSubscriptionQuota("antigravity", { ...agyEnv(agyReport(now)), GEMINI_API_KEY: "fixture-key" });
-  const identity = { account: "antigravity-account-not-reported", source: "agy usage --json", observedAt: now };
+  const identity = { program: path.join(home, "agy"), account: "antigravity-account-not-reported", source: "agy usage --json", observedAt: now };
   const { recheck, ...initial } = reading;
   expect(initial).toEqual(identity);
   expect(recheck?.(agyCommand("gemini-helium-medium"))).toEqual({
@@ -310,6 +319,7 @@ test.each([{}, { ANTHROPIC_BASE_URL: "https://api.anthropic.com" }])(
     setSystemTime(new Date(now));
     const quota = await probeSubscriptionQuota("claude-code", { ...cliEnv(), ...extra });
     expect(quota).toEqual({
+      program: path.join(home, "claude"),
       account: "b9c8222988acad6f7764ff1c95ee2a7de66fa289dbe998a8c39b06f5d6bc8140",
       source: "claude-code get_usage", observedAt: now,
       five_hour: { used: 15, resetAt: resets * 1000 },
@@ -422,6 +432,7 @@ test.each(["expires", "disappears", "changes account"] as const)(
       await recordClaudeQuota(status.replace("42.5", "90"), { ...env, AUTH: JSON.stringify({ ...auth, orgId: "other-org" }) });
     }
     expect(reading.recheck?.([])).toEqual({
+      program: path.join(home, "claude"),
       account: expect.stringMatching(/^[a-f0-9]{64}$/u), source: "claude-code get_usage", observedAt: now,
       five_hour: { used: 15, resetAt: resets * 1000 },
     });
@@ -512,7 +523,7 @@ test.each([
 test("app-server verifies subscription and maps windows by duration", async () => {
   const start = Date.now();
   const result = await readSubscriptionQuota("codex", env);
-  expect(result).toEqual({ account: expect.stringMatching(/^[a-f0-9]{64}$/u), source: "codex app-server", observedAt: expect.any(Number),
+  expect(result).toEqual({ program: path.join(home, "codex"), account: expect.stringMatching(/^[a-f0-9]{64}$/u), source: "codex app-server", observedAt: expect.any(Number),
     five_hour: { used: 15, resetAt: resets * 1000 }, weekly: { used: 100, resetAt: resets * 1000 } });
   if ("observedAt" in result) expect(result.observedAt).toBeGreaterThanOrEqual(start);
 });
@@ -885,7 +896,7 @@ test("statusLine stores only normalized private usage and matches the current lo
   expect(text).not.toContain("rate_limits");
   if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
   const result = await readSubscriptionQuota("claude-code", env);
-  expect(result).toEqual({ account: JSON.parse(text).account, source: "claude-code statusLine", observedAt: JSON.parse(text).observedAt,
+  expect(result).toEqual({ program: path.join(home, "claude"), account: JSON.parse(text).account, source: "claude-code statusLine", observedAt: JSON.parse(text).observedAt,
     five_hour: { used: 0, resetAt: resets * 1000 }, weekly: { used: 42.5, resetAt: (resets + 7200) * 1000 } });
   for (const change of [{ orgId: "other" }, { email: "other" }, { subscriptionType: null }, { loggedIn: false },
     { authMethod: "api_key" }, { apiProvider: "bedrock" }, { apiKeySource: "ANTHROPIC_API_KEY" }, { email: "" }]) {

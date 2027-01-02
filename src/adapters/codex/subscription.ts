@@ -8,13 +8,13 @@ export { HOST_ID };
 
 const plans = new Set(["plus", "pro", "prolite", "go", "team", "business", "self_serve_business_prolite", "enterprise", "edu"]);
 
-export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<SubscriptionQuota> {
+export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe): Promise<SubscriptionQuota | { reason: string }> {
   const overrides = [API_KEY.variable, API_KEY.vendorVariable, "CODEX_API_KEY", "OPENAI_BASE_URL",
     "OPENAI_API_BASE", "OPENAI_API_TYPE", "OPENAI_AUTH_TOKEN", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT",
     "CODEX_MODEL_PROVIDER", "CODEX_PROVIDER", "CODEX_BASE_URL", "CODEX_OSS_PROVIDER", "CODEX_ACCESS_TOKEN", "OPENAI_API_BASE_URL", "OPENAI_API_KEY_FILE", "CODEX_API_BASE_URL", "OPENAI_CUSTOM_HEADERS"];
   if (overrides.some((name) => env[name])) throw new Error("Provider override");
   const program = programOnAbsolutePath(HOST_COMMAND, env.PATH);
-  if (!program) throw new Error("Codex unavailable");
+  if (!program) return { reason: "Codex is unavailable. Put codex in a folder listed by its absolute path in PATH. Relative entries are skipped." };
 
   let binding: string | undefined;
   let plan: string | undefined;
@@ -73,7 +73,7 @@ export async function readServerQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe)
     isObject(reply.rateLimitsByLimitId) ? reply.rateLimitsByLimitId.codex : null;
   if (!isObject(limits) || (limits.limitId != null && limits.limitId !== HOST_ID) ||
       (limits.planType != null && limits.planType !== plan)) throw new Error("Unverified limits");
-  const quota: SubscriptionQuota = { account: binding, source: "codex app-server", observedAt: Date.now() };
+  const quota: SubscriptionQuota = { program, account: binding, source: "codex app-server", observedAt: Date.now() };
   for (const window of [limits.primary, limits.secondary]) {
     if (window == null) continue;
     if (!isObject(window)) throw new Error("Invalid window");

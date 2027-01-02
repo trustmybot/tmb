@@ -66,7 +66,11 @@ export async function dispatchPlan(
         if (!quota.account || ("resume" in request && start.options.subscriptionAccount !== quota.account)) {
           throw new HandlerError("refused", "Cannot verify the original subscription. Sign back in or start a new run.");
         }
-        plans.set(host, { ...start, options: { ...start.options, subscriptionAccount: quota.account } });
+        plans.set(host, {
+          ...start,
+          argv: [quota.program, ...start.argv.slice(1)],
+          options: { ...start.options, subscriptionAccount: quota.account },
+        });
         return { host, lastStart, quota };
       } catch (error) {
         if (!(error instanceof HandlerError)) throw error;

@@ -2003,7 +2003,8 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
       env: { PATH: project, HOME: project, CODEX_THREAD_ID: "planner" },
       readQuota: async (host) => {
         probes.push(host);
-        return { account: "a".repeat(64), source: "fake", observedAt: Date.now(), weekly: { used: host === "codex" ? 90 : used, resetAt: Date.now() + (host === "codex" ? 168 : 2) * 3_600_000 } };
+        return { program: path.join(project, host === "codex" ? "codex" : "claude"), account: "a".repeat(64), source: "fake",
+          observedAt: Date.now(), weekly: { used: host === "codex" ? 90 : used, resetAt: Date.now() + (host === "codex" ? 168 : 2) * 3_600_000 } };
       },
       stdin: {}, readStdin: async () => "", once: () => {},
     });
@@ -2076,9 +2077,13 @@ if (args.join(" ") === "auth status --json") {
     expect(existsSync(path.join(project, ".tmb-quota"))).toBe(false);
   });
 
-  test("a worker starts on Antigravity using agy usage with paid credits disabled", () => {
+  test("a worker starts the absolute Antigravity executable checked for quota with paid credits disabled", () => {
     const task = withStore((store) => appendOpenTask(store, project, planner));
+    const worktree = withStore((store) => store.getTask(task)!.worktree!);
     const model = "gemini-4-hydrogen-low";
+    const decoy = path.join(worktree, "decoy");
+    mkdirSync(decoy);
+    writeFileSync(path.join(decoy, "agy"), "#!/bin/sh\nexit 42\n", { mode: 0o755 });
     writeSettings(project, {
       host_roles: { codex: "planner", antigravity: "reviewer" },
       role_models: { antigravity: { worker: { model } } },
@@ -2108,7 +2113,7 @@ if (args[0] === "models") {
 `, { mode: 0o755 });
 
     const { status, stderr } = roleStart(["worker", `task_id=${task}`], {
-      HOME: project, PATH: `${project}${path.delimiter}${process.env.PATH ?? ""}`, GEMINI_API_KEY: "fixture-key",
+      HOME: project, PATH: ["decoy", project, process.env.PATH ?? ""].join(path.delimiter), GEMINI_API_KEY: "fixture-key",
     });
     expect(status, stderr).toBe(0);
     expect(stderr).toContain("Subscription selected antigravity");
@@ -2183,7 +2188,8 @@ for (const [scenario, original, used, refusal] of [
     env: {}, stdin: {}, readStdin: async () => "", once: () => {},
     readQuota: async (id) => {
       expect(id).toBe(host);
-      return { account: "a".repeat(64), source: "fixture", observedAt: Date.now(), weekly: { used, resetAt: Date.now() + 10000 } };
+      return { program: path.join(dir, "unused"), account: "a".repeat(64), source: "fixture", observedAt: Date.now(),
+        weekly: { used, resetAt: Date.now() + 10000 } };
     },
   });
   expect(await command.start(dir, { role, resume: id })).toBe(1);

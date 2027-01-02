@@ -46,7 +46,7 @@ export async function readCliQuota(
       if (subscription_type !== identity.plan || rate_limits_available !== true || !isObject(rate_limits)) {
         throw new Error("Missing Claude rate limits");
       }
-      const quota: SubscriptionQuota = { account: identity.account, source: "claude-code get_usage", observedAt };
+      const quota: SubscriptionQuota = { program: identity.program, account: identity.account, source: "claude-code get_usage", observedAt };
       for (const { field, key, minutes } of cliWindows) {
         const window = rate_limits[field];
         if (window == null) continue;

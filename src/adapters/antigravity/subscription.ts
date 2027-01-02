@@ -36,7 +36,7 @@ function usageWindow(bucket: Record<string, unknown>, id: string, window: string
 
 export async function readUsageQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe) {
   const program = programOnAbsolutePath(HOST_COMMAND, env.PATH);
-  if (!program) return { reason: "Antigravity CLI is unavailable. Put agy on PATH." };
+  if (!program) return { reason: "Antigravity CLI is unavailable. Put agy in a folder listed by its absolute path in PATH. Relative entries are skipped." };
 
   const reply = await probe(program, ["usage", "--json"], env);
   const observedAt = Date.now();
@@ -63,7 +63,7 @@ export async function readUsageQuota(env: NodeJS.ProcessEnv, probe: QuotaProbe) 
   }
 
   // Until dispatch supplies the planned model, neither group's windows are eligible.
-  const quota = { account: ACCOUNT_NOT_REPORTED, source: "agy usage --json", observedAt };
+  const quota = { program, account: ACCOUNT_NOT_REPORTED, source: "agy usage --json", observedAt };
   return { ...quota, recheck: (argv: readonly string[]) => {
     const flag = argv.indexOf(ROLE_RUN.model, 3);
     const model = flag < 0 ? undefined : argv[flag + 1];
