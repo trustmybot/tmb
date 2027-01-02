@@ -19,6 +19,10 @@ const skillFiles = new Map<string, { file?: SkillFileOf; formerCreatorFile?: (pr
 export const FORMER_CREATOR = "tmb-skill-creator";
 const FORMER_CREATOR_WORD = /(?<![A-Za-z0-9_-])tmb-skill-creator(?![A-Za-z0-9_-])/u;
 
+export function unescapeMarkdown(value: string): string {
+  return value.replace(/\\([!-/:-@[-\x60{-~])/gu, "$1");
+}
+
 /** Whole skill names mentioned in a role's prompt. */
 function promptWords(prompt: string): Set<string> {
   return new Set(prompt.match(/[a-z0-9]+(?:-[a-z0-9]+)*/gu));
@@ -108,7 +112,7 @@ export function roleSkillsText(projectDir: string, host: string, original: { nam
   const files = fileOf === undefined ? [] : skillsNamed(role).map((name) => ({ name, file: fileOf(projectDir, name) })).filter(({ file }) => existsSync(file));
   const former = keptFormerCreatorFile(projectDir, host, role.prompt);
   if (former !== undefined && !files.some(({ name }) => name === FORMER_CREATOR)) files.push({ name: FORMER_CREATOR, file: former });
-  for (const [name, file] of keptReviewFiles(projectDir, host, role.prompt)) {
+  for (const [name, file] of keptReviewFiles(projectDir, host, unescapeMarkdown(role.prompt))) {
     if (!files.some((entry) => entry.name === name)) files.push({ name, file });
   }
   if (files.length === 0) return load;

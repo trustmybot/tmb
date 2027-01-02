@@ -11,7 +11,7 @@ import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { rewriteRoleLinks } from "./role-links.ts";
 import { isSessionModel, SESSION_MODEL, startsByCommand } from "./role-models.ts";
-import { FORMER_CREATOR, keptDocReferences, keptFormerCreatorFile, keptReviewFiles, REVIEW_CONFLICT, reviewFallback, reviewerFallback } from "./role-skills.ts";
+import { FORMER_CREATOR, keptDocReferences, keptFormerCreatorFile, keptReviewFiles, REVIEW_CONFLICT, reviewFallback, reviewerFallback, unescapeMarkdown } from "./role-skills.ts";
 import { FORMER_SKILLS } from "./skills.ts";
 
 export { CAPABILITIES, type Capability };
@@ -150,10 +150,6 @@ function currentCreatorPath(formerPath: string, query = "", fragment?: string): 
   return `${CURRENT_SKILL_NAME}/${filename}${query}${anchor === undefined ? "" : `#${anchor}`}`;
 }
 
-function unescapeMarkdown(value: string): string {
-  return value.replace(/\\([!-/:-@[-\x60{-~])/gu, "$1");
-}
-
 function currentNamesIn(text: string, target?: { projectDir: string; host: string }): string {
   const names = unescapeMarkdown(text);
   if (!HAS_FORMER_NAME.test(names)) return text;
@@ -189,9 +185,12 @@ function currentNamesIn(text: string, target?: { projectDir: string; host: strin
     const suffix = value.search(/[?#]/u);
     const file = suffix === -1 ? value : value.slice(0, suffix);
     // Match decoded directories but keep offsets in the original destination.
-    for (const segment of file.matchAll(/[^/]+\//gu)) {
-      const review = REVIEW_DIRECTORY.exec(context === "markdown" ? unescapeMarkdown(segment[0]) : segment[0]);
-      if (review) return value.slice(0, segment.index) + reviewPath(value.slice(segment.index), review[1]!, context);
+    let start = 0;
+    for (let slash = file.indexOf("/"); slash !== -1; slash = file.indexOf("/", start)) {
+      const segment = file.slice(start, slash + 1);
+      const review = REVIEW_DIRECTORY.exec(context === "markdown" ? unescapeMarkdown(segment) : segment);
+      if (review) return value.slice(0, start) + reviewPath(value.slice(start), review[1]!, context);
+      start = slash + 1;
     }
     const creator = CREATOR_DIRECTORY.exec(file);
     if (creator !== null) {
