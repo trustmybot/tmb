@@ -299,6 +299,6 @@ describe("the MCP tools (parallel session constraint)", () => {
     expect(Object.keys(OPERATIONS)).toContain("issue_note");
     expect(Object.keys(OPERATIONS.run_list.inputSchema.properties ?? {}).sort()).toEqual(["limit", "offset", "run_role", "state", "task_id"]);
     expect(Object.keys(OPERATIONS.issue_search.inputSchema.properties ?? {}).sort()).toEqual(["limit", "queries", "query"]);
-    expect(Object.keys(OPERATIONS.issue_note.inputSchema.properties ?? {}).sort()).toEqual(["body", "issue_id", "kind"]);
+    expect(Object.keys(OPERATIONS.issue_note.inputSchema.properties ?? {}).sort()).toEqual(["body", "issue_id", "kind", "links"]);
   });
 });

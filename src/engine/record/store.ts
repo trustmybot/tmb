@@ -24,6 +24,7 @@ import {
   SettingChangeRepository,
 } from "./audit.ts";
 import { ConversationRepository } from "./conversations.ts";
+import { DecisionLinkRepository } from "./decision-links.ts";
 import { DeliveryRepository } from "./deliveries.ts";
 import { BotobDeliveryRepository } from "./botob-delivery.ts";
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
@@ -120,6 +121,8 @@ export class Store {
   // One list of undos per open transaction, the innermost last; a committed one's pass to its parent.
   private readonly rollbackUndos: (() => void)[][] = [];
   readonly issues: IssueRepository;
+  /** The links from decisions and notes to what they concern. */
+  readonly decisionLinks: DecisionLinkRepository;
   /** Milestones the record itself makes and changes; `mirror` writes those of the remote. */
   readonly milestones: MilestoneRepository;
   /** The labels of each repo on the remote, with their colors: the syncer writes them. */
@@ -199,6 +202,7 @@ export class Store {
     this.requestReports = new RequestReportRepository(this.log, this.modelRequests);
     const usage = new UsageRecorder(this.log, this.modelRequests);
     this.issues = new IssueRepository(this.log);
+    this.decisionLinks = new DecisionLinkRepository(this.log);
     this.milestones = new MilestoneRepository(this.log);
     this.labels = new LabelRepository(this.log);
     this.tasks = new TaskRepository(this.log);

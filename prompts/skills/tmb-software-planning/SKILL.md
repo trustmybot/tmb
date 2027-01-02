@@ -9,7 +9,7 @@ metadata:
 
 ## Step 1. Read the goal
 
-Open each issue with `issue_get`. On resume, also read `feature_brief` and identify current evidence, blockers and the next action. Read `intent` for parent goals and the milestone, checking decision authors and scope. Resolve material uncertainty with the user when the record and prior direction leave it open.
+Open each issue with `issue_get`. On resume, also read `feature_brief` and identify current evidence, blockers and the next action. Read `intent` for parent goals and the milestone, checking decision authors and scope. Before you change a decision, [trace what rests on it](references/planning-details.md#change-a-decision). Resolve material uncertainty with the user when the record and prior direction leave it open.
 
 Before the first task, write one `## Required outcomes` checklist of observable results in the issue. For issue filing, missing fields, assignment or links, see [issue setup](references/issue-setup.md). For checklist exceptions, see the [issue checklist](references/acceptance.md#the-issues-checklist).
 

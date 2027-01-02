@@ -169,6 +169,7 @@ export class DashboardRoutes {
         const detail = refreshed(() => q.issueDetail(req.params.id!));
         return detail && { ...detail, changed_on_remote: await fieldsChangedOnRemote(q, this.actor, this.context, detail.issue) };
       }),
+      "/api/trace/:kind/:id": this.read((req) => q.trace(req.params.kind!, req.params.id!)),
       "/api/milestones": this.read((req) => q.milestones(this.repoOf(req))),
       "/api/milestones/:id": this.read((req) => q.milestoneDetail(req.params.id!)),
       "/api/milestones/new": { POST: this.write((_, body) => createMilestone(this.store, this.actor, pick(body, NEW_MILESTONE_FIELDS), this.context), { create: true }) },

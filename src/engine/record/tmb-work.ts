@@ -3,7 +3,7 @@
 // record cannot run, or that would keep other sessions, first copies this text into the step.
 
 /** The record kinds a session's own write to is work: not its sessions, gate decisions, settings or what tmb writes about a check. */
-const WORK_KINDS = ["task", "run", "issue", "issue_link", "pending_change", "comment", "discussion", "review", "feature", "message"];
+const WORK_KINDS = ["task", "run", "issue", "issue_link", "pending_change", "comment", "decision_link", "discussion", "review", "feature", "message"];
 
 /**
  * A condition on a row of `sessions`: it, or another session of its conversation, started a task or a run, made or changed an issue, a

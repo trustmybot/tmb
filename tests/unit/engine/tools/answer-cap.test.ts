@@ -59,6 +59,76 @@ describe("capAnswer", () => {
     expect(answer[ANSWER_CUT_FIELD]).toContain('of 150 items of "pullRequestComments"');
   });
 
+  describe("a trace from a decision", () => {
+    type Trace = { start: object; goal: { parents: { body: string }[] }[]; decisions: { id: string; text: string }[]; work: { tasks: unknown[] }; affected: Record<"openWork" | "merged" | "followUps" | "possible", unknown[]>; [ANSWER_CUT_FIELD]: string };
+    const items = (count: number) => Array.from({ length: count }, (_, index) => item(index));
+    const long = (line: string, rest: number) => `${line}\n${"more words ".repeat(rest)}`;
+    const given = ({ possible = 0, decisions = 0, words = 50, body = "", tasks = 0, merged = 10 }): Omit<Trace, typeof ANSWER_CUT_FIELD> => ({
+      start: { kind: "decision", id: "d1" },
+      goal: [{ parents: [{ body }] }],
+      decisions: Array.from({ length: decisions }, (_, index) => ({ id: `d${index}`, text: long(`Decision ${index}`, words) })),
+      work: { tasks: items(tasks) },
+      affected: { openWork: items(5), merged: items(merged), followUps: items(5), possible: items(possible) },
+    });
+    const cut = (answer: object) => {
+      const text = capAnswer(JSON.stringify(answer), ["id"]);
+      expect(text.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+      return JSON.parse(text) as Trace;
+    };
+    const confirmed = ({ affected: { possible: _, ...lists } }: Pick<Trace, "affected">) => lists;
+
+    test("loses possible connections first, and nothing else while that is enough", () => {
+      const answer = given({ possible: 400, decisions: 5 });
+      const { [ANSWER_CUT_FIELD]: note, ...kept } = cut(answer);
+      expect(kept).toEqual({ ...answer, affected: { ...answer.affected, possible: answer.affected.possible.slice(0, kept.affected.possible.length) } });
+      expect(kept.affected.possible.length).toBeGreaterThan(0);
+      expect(note).toContain('of 400 items of "affected.possible"');
+    });
+
+    test("then the oldest other decisions are cut to their first line, with the word that issue_get has the rest", () => {
+      const answer = given({ possible: 50, decisions: 40 });
+      const kept = cut(answer);
+      expect(confirmed(kept)).toEqual(confirmed(answer));
+      expect(kept.affected.possible).toEqual([]);
+      expect(kept.decisions.map(({ id }) => id)).toEqual(answer.decisions.map(({ id }) => id));
+      expect(kept.decisions[0]).toEqual(answer.decisions[0]!);
+      expect(kept.decisions[39]!.text).toBe("Decision 39 (cut: issue_get has the rest)");
+      expect(kept[ANSWER_CUT_FIELD]).toMatch(/all but the first line of \d+ texts of decisions and notes\. issue_get/);
+    });
+
+    test("the decision asked about keeps its text, and a first line with no end is cut too", () => {
+      const answer = given({ decisions: 3 });
+      answer.decisions[1]!.text = long("The one asked about", 100);
+      answer.decisions[2]!.text = "x".repeat(20_000);
+      const kept = cut(answer);
+      expect(kept.decisions[1]).toEqual(answer.decisions[1]!);
+      expect(kept.decisions[2]!.text).toBe(`${"x".repeat(200)} (cut: issue_get has the rest)`);
+    });
+
+    test("then the parents' bodies, then the other lists, and every confirmed entry stays", () => {
+      const bodies = given({ possible: 5, decisions: 10, body: long("The goal", 2_000) });
+      const shortBody = cut(bodies);
+      expect(confirmed(shortBody)).toEqual(confirmed(bodies));
+      expect(shortBody.goal).toEqual([{ parents: [{ body: "The goal (cut: issue_get has the rest)" }] }]);
+      expect(shortBody.decisions).toHaveLength(10);
+      const lists = given({ possible: 5, decisions: 10, tasks: 400, merged: 150 });
+      const fewer = cut(lists);
+      expect(confirmed(fewer)).toEqual(confirmed(lists));
+      expect(fewer.work.tasks.length).toBeLessThan(400);
+      expect(fewer[ANSWER_CUT_FIELD]).not.toContain("Left out in all");
+    });
+
+    test("when confirmed entries alone pass the cap, the answer counts those left out", () => {
+      const answer = given({ possible: 5, decisions: 10, tasks: 20, merged: 400 });
+      const kept = cut(answer);
+      expect(kept.affected).toMatchObject({ openWork: answer.affected.openWork, followUps: answer.affected.followUps, possible: [] });
+      const left = 400 - kept.affected.merged.length;
+      expect(kept.affected.merged).toEqual(answer.affected.merged.slice(0, 400 - left));
+      expect(kept[ANSWER_CUT_FIELD]).toStartWith("Answer cut to fit 20,000 characters:");
+      expect(kept[ANSWER_CUT_FIELD]).toEndWith(`Left out in all: ${left} of 410 entries confirmed as resting on the decision.`);
+    });
+  });
+
   test("a top-level array answer gets its note as a trailing line", () => {
     const items = Array.from({ length: 1_000 }, (_, index) => item(index));
     const capped = capAnswer(JSON.stringify(items));

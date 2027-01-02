@@ -17,4 +17,5 @@ export type * from "./rows.ts";
 export type * from "./runs.ts";
 export type * from "./signals.ts";
 export type * from "./tasks.ts";
+export type * from "./trace.ts";
 export type * from "./work.ts";

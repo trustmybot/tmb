@@ -5,7 +5,6 @@ import {
   HUMAN,
   NOT_MEASURED,
   PANEL_REPORT,
-  type Settings,
   type ModelUsage,
   type PriceRow,
   PLANNER_ROLE,
@@ -367,18 +366,8 @@ export class WorkReader {
     return taskBindings(
       this.reader.db,
       tasks.map((task) => ({ id: String(task.id), feature_id: task.feature_id as string | null, commit_sha: task.commit_sha as string | null, closed_at: closedAt.get(task.id) ?? null })),
-      this.baseBranchReader(),
+      this.reader.baseOfRepo(),
     );
-  }
-
-  /** Each repo's base branch by the settings in force, read once and only when asked for; null when none is set or the settings cannot be read. */
-  private baseBranchReader(): (repo: string) => string | null {
-    let settings: Settings | null | undefined;
-    return (repo) => {
-      if (settings === undefined) settings = this.reader.readableSettings();
-      if (settings === null) return null;
-      return (settings.repos === null ? settings.base_branch : settings.repos[repo]?.base_branch) ?? null;
-    };
   }
 
   /** The pull request of all the record's work, in a fixed number of reads. */

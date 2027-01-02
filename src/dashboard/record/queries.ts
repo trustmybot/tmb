@@ -13,13 +13,16 @@ import {
   type ModelUsage,
   Store,
   ABANDONED,
+  decisionStatusOf,
+  OPEN,
+  statusLinks,
   WORKER,
   listRemoteEdits,
   remoteEditsOfIssue,
   shownPending,
   ticksToConfirm,
 } from "../../engine/index.ts";
-import type { BoundPullRequest, CheckRun, ConversationMeasures, EditedTitle, FailedRemoteCheck, GateDecisionPage, Intent, IssueCount, IssueDetail, IssueOfPullRequest, IssueOptions, IssuePullRequest, LinkedIssue, ListPins, Milestone, MilestoneDetail, PendingChange, PinList, PinnedRow, PullRequestDetail, PullRequestIssue, PullRequestRow, PullRequestTask, ReviewFinding, Row, RunListPage, RunTotals, SummedRuns, TaskAmountTotal, TaskDetail, TaskGroup, TasksUsage, TaskTokenTotal, WorkPlanner } from "../answers/index.ts";
+import type { BoundPullRequest, CheckRun, ConversationMeasures, EditedTitle, FailedRemoteCheck, GateDecisionPage, Intent, IssueCount, IssueDetail, IssueOfPullRequest, IssueOptions, IssuePullRequest, LinkedIssue, ListPins, Milestone, MilestoneDetail, PendingChange, PinList, PinnedRow, PullRequestDetail, PullRequestIssue, PullRequestRow, PullRequestTask, ReviewFinding, Row, RunListPage, RunTotals, SummedRuns, TaskAmountTotal, TaskDetail, TaskGroup, TasksUsage, TaskTokenTotal, TraceDetail, WorkPlanner } from "../answers/index.ts";
 import { type WorkIntents, workIntents } from "./intents.ts";
 import { failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, shownEnding } from "./failed-checks.ts";
 import { type AmountUse, type DimensionValues, NO_MODEL_LEVELS, usageAmountOf, useOfRun } from "./insights.ts";
@@ -53,6 +56,7 @@ import {
   WorkReader,
 } from "./work-reader.ts";
 import { listedMilestones, MILESTONE_PRESENT, MILESTONE_SQL, milestoneRow } from "./milestones.ts";
+import { traceDetail } from "./trace.ts";
 import { AttentionQueries } from "./attention-queries.ts";
 import { InsightQueries } from "./insight-queries.ts";
 import { typeSpelling } from "./issue-types.ts";
@@ -391,6 +395,11 @@ export class RecordQueries {
     return { milestone: milestoneRow(milestone), issues: this.listedIssues(issues).map(this.withPendingChange()) };
   }
 
+  /** GET /api/trace/:kind/:id: one change followed from a record of it, or null when there is no such record. */
+  trace(kind: string, id: string): TraceDetail | null {
+    return traceDetail(this.reader, kind, id);
+  }
+
   /** GET /api/remote-edits: somebody else's edits of issue titles that wait for the user, the oldest first, each with its issue. */
   editedTitles(repo?: string): EditedTitle[] {
     return listRemoteEdits(this.reader.store, "open", { withhold: false }).filter(({ on, edit }) => on.kind === "issue" && edit.field === "title" && (repo === undefined || on.repo === repo)) as EditedTitle[];
@@ -402,6 +411,11 @@ export class RecordQueries {
     if (!issue) return null;
     const names = this.reader.namedSessions();
     const comments = this.reader.all(`${COMMENT_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(names, r));
+    const counting = this.reader.store.decisionLinks.counting(comments.map((comment) => String(comment.id)));
+    const linkStatusOf = (id: string) => {
+      const because = statusLinks(id, counting, (issueId) => this.reader.store.getIssue(issueId)!.state === OPEN);
+      return because.length === 0 ? null : decisionStatusOf(because);
+    };
     const decision = [...comments].reverse().find((d) => d.kind === "decision") ?? null;
     return {
       issue: this.withPendingChange()(this.work.withPlanners([shape(names, issue, { labels: [], assignees: [], linked_branches: [] })], names)[0]!),
@@ -412,7 +426,7 @@ export class RecordQueries {
       relationships: this.relationships(id),
       intent: this.intentOf(id),
       pull_requests: this.reader.all(ISSUE_PULL_REQUEST_SQL, id).map((r) => ({ ...(r as Omit<IssuePullRequest, "draft">), draft: r.draft === 1 })),
-      comments,
+      comments: comments.map((comment) => (comment.kind === "decision" ? { ...comment, link_status: linkStatusOf(String(comment.id)) } : comment)),
       decision_in_force: (decision?.id ?? null) as string | null,
       ...this.taskGroups(id, names),
       milestones: this.reader.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone as string),

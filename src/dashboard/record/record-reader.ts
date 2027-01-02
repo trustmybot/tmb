@@ -1,6 +1,6 @@
 // The connection every read of the dashboard goes through: its read helpers, the condition that narrows a read to one repo, and the clock and the cache a read of git goes by.
 import type { Database } from "bun:sqlite";
-import { costOfRun, type FeatureTipOf, featureTipReader, readSettings, type SessionSigns, SettingError, type Settings, Store, type UsageSource } from "../../engine/index.ts";
+import { type BaseOfRepo, basesBySettings, costOfRun, type FeatureTipOf, featureTipReader, readSettings, type SessionSigns, SettingError, type Settings, Store, type UsageSource } from "../../engine/index.ts";
 import type { Row } from "../answers/index.ts";
 import { type DimensionValues, ModelList, NO_MODEL_LEVELS, placeAt, RUN_DIMENSIONS, type RunDimension } from "./insights.ts";
 import { NamedSessions } from "./named-sessions.ts";
@@ -162,6 +162,11 @@ export class RecordReader {
       if (!(error instanceof SettingError)) throw error;
       return null;
     }
+  }
+
+  /** Each repo's base branch by the settings in force; null when none is set or the settings cannot be read. */
+  baseOfRepo(): BaseOfRepo {
+    return basesBySettings(() => this.readableSettings());
   }
 
   /** The id of the repo at `repo`, empty for one the record does not hold, so a read of it finds nothing. */

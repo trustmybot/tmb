@@ -3,6 +3,7 @@
 // as each status has its own icon and its word.
 import {
   AlertIcon,
+  ArrowSwitchIcon,
   BlockedIcon,
   CheckCircleFillIcon,
   CheckCircleIcon,
@@ -19,6 +20,7 @@ import {
   EyeClosedIcon,
   EyeIcon,
   FileRemovedIcon,
+  FilterIcon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
   GitPullRequestIcon,
@@ -29,6 +31,7 @@ import {
   IssueDraftIcon,
   IssueOpenedIcon,
   IssueTrackedByIcon,
+  IterationsIcon,
   LawIcon,
   LockIcon,
   ListUnorderedIcon,
@@ -45,8 +48,10 @@ import {
   SkipIcon,
   SquareFillIcon,
   TasklistIcon,
+  TelescopeIcon,
   SquareIcon,
   StopIcon,
+  StopwatchIcon,
   SyncIcon,
   ThumbsupIcon,
   ToolsIcon,
@@ -108,6 +113,12 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   text_edited: look('warn', PencilIcon, 'text edited'),
   ticks_unconfirmed: look('warn', UnverifiedIcon, 'ticks unconfirmed'),
   decision_waits: look('warn', PersonIcon, 'decision waits for you'),
+
+  'in conflict': look('bad', ArrowSwitchIcon, 'in conflict'),
+  waiting: look('warn', StopwatchIcon, 'waiting'),
+  'due another look': look('warn', TelescopeIcon, 'due another look'),
+  narrowed: look('neutral', FilterIcon, 'narrowed'),
+  replaced: look('neutral', IterationsIcon, 'replaced'),
 
   closed: look('neutral', IssueClosedIcon, 'closed'),
   pr_closed: look('neutral', GitPullRequestClosedIcon, 'closed'),

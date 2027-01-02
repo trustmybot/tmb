@@ -1,11 +1,11 @@
-// Schema version 85: what a provider itself reports of each request it served is one row, joined with the request by its id. Writing one
+// Schema version 86: what a provider itself reports of each request it served is one row, joined with the request by its id. Writing one
 // makes no event, and a rebuild leaves the rows alone.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type NewModelRequest, type NewRequestReport, openStore, type RequestConditions, type Store } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_VERSION } from "../../../../src/engine/record/schema.ts";
 import { openedStore } from "../../../lib/record.ts";
-import { allStoredEvents, dbPath, downgradeRequestReportsToV84, HUMAN, openTestStore, peek, PLANNER, raw, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
+import { allStoredEvents, dbPath, downgradeRequestReportsToV85, HUMAN, openTestStore, peek, PLANNER, raw, useStoreFixture, WORKER } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -130,14 +130,14 @@ test("writing one makes no event, and a rebuild leaves the rows and finds the da
   expect(peek((db) => db.query("PRAGMA foreign_key_check").all())).toEqual([]);
 });
 
-test("a version 84 record upgrades with every row kept, and takes reports", () => {
+test("a version 85 record upgrades with every row kept, and takes reports", () => {
   const s = (store = openTestStore());
   const id = run(s);
   s.modelRequests.record({ of: "run", id }, THROUGH, [request("gen-1")]);
   s.close();
   const db = new Database(dbPath);
-  downgradeRequestReportsToV84(db);
-  db.run("PRAGMA user_version = 84");
+  downgradeRequestReportsToV85(db);
+  db.run("PRAGMA user_version = 85");
   const tables = (db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'meta' ORDER BY name").all() as { name: string }[]).map(({ name }) => name);
   const everyRow = (from: Database) => Object.fromEntries(tables.map((name) => [name, from.query(`SELECT * FROM ${name}`).all()]));
   const before = everyRow(db);

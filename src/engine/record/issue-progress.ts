@@ -12,7 +12,7 @@ export type OutcomeStatus = "met" | "unmet" | "removed" | "blocked";
 export type IssueOutcome = { status: OutcomeStatus; evidence: string };
 export type IssueDelivery = {
   tasks: { done: number; inProgress: number; inReview: number; approved: number; failed: number; abandoned: number };
-  /** Whether the issue's work is all on the base branch (issueWorkDone). */
+  /** Whether the issue's work is all on the base branch: issueWorkDone, or what a trace reads (mergedTaskIds). */
   merged: boolean;
 };
 export type IssueProgress = {
@@ -44,7 +44,7 @@ function plural(count: number, one: string, many: string = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function deliveryOf(store: Store, issueId: string): IssueDelivery {
+function deliveryOf(store: Store, issueId: string, merged: boolean): IssueDelivery {
   const tasks = { done: 0, inProgress: 0, inReview: 0, approved: 0, failed: 0, abandoned: 0 };
   for (const task of store.listTasks()) {
     if (task.issueId !== issueId) continue;
@@ -55,7 +55,7 @@ function deliveryOf(store: Store, issueId: string): IssueDelivery {
     else if (task.state === "failed") tasks.failed++;
     else if (task.state === ABANDONED) tasks.abandoned++;
   }
-  return { tasks, merged: issueWorkDone(store, issueId) };
+  return { tasks, merged };
 }
 
 function acceptanceOf(outcomes: IssueOutcome[] | null, merged: boolean): string {
@@ -86,10 +86,10 @@ function nextActionOf(state: string, delivery: IssueDelivery, outcomes: IssueOut
 }
 
 /** The issue's delivery and its outcomes, apart, with one next action; null when the record holds no such issue. Writes nothing. */
-export function issueProgress(store: Store, issueId: string): IssueProgress | null {
+export function issueProgress(store: Store, issueId: string, merged: boolean = issueWorkDone(store, issueId)): IssueProgress | null {
   const issue = store.getIssue(issueId);
   if (issue === null) return null;
-  const delivery = deliveryOf(store, issueId);
+  const delivery = deliveryOf(store, issueId, merged);
   const listed = requiredOutcomes(issue.body);
   const ticks = unconfirmedTicks(store, issueId);
   const outcomes =

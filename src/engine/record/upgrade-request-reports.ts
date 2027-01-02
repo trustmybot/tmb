@@ -1,4 +1,4 @@
-// Schema version 85: a `request_reports` table, one row per request that the provider itself reported on after it was answered, empty on
+// Schema version 86: a `request_reports` table, one row per request that the provider itself reported on after it was answered, empty on
 // an upgraded record. It is not folded from events, for the reason `model_requests` is not (upgrade-model-requests.ts), so a rebuild
 // leaves it alone and its link to `runs` is checked when a transaction ends. `request_id` has no text type of its own, as in
 // `model_requests`: request-ids.ts keeps an id the same way in both, so that the two join on plain equality.

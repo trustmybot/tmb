@@ -1,7 +1,7 @@
 // The Pull Requests pages' reads, and the pull request each task shows. They mirror the record's
 // `pull_requests` rows, which only the syncer writes: every row is listed, tied to local work or not.
 import type { Database } from "bun:sqlite";
-import { remoteEditsOfPullRequest, type Store } from "../../engine/index.ts";
+import { type BaseOfRepo, canDeliver, type PullRequestLinkSource, remoteEditsOfPullRequest, type Store } from "../../engine/index.ts";
 import type { BoundPullRequest, DescriptionAndSize, IssueOfPullRequest, PullRequestDetail, PullRequestIssue, PullRequestOpener, PullRequestRow } from "../answers/index.ts";
 import { failedRemoteChecks } from "./failed-checks.ts";
 import { NUMBERED_ISSUES_SQL } from "./intents.ts";
@@ -154,7 +154,7 @@ type StoredBranchPullRequest = StoredBoundPullRequest & {
   feature_id: string | null;
   head_commit: string | null;
   commits_cut: number | null;
-  link_source: string | null;
+  link_source: PullRequestLinkSource | null;
   base_branch: string | null;
   repo: string;
   /** The base of its feature branch, else of its task's; null when neither has one. */
@@ -162,17 +162,13 @@ type StoredBranchPullRequest = StoredBoundPullRequest & {
   last_at: string;
 };
 
-/** Whether a pull request can deliver the work it is linked to: tmb linked it, or it goes into the work's own base branch. Any other link by evidence only traces. */
-const canDeliver = ({ link_source, base_branch, feature_base, repo }: StoredBranchPullRequest, baseOfRepo: (repo: string) => string | null): boolean =>
-  link_source === "tmb" || (base_branch !== null && base_branch === (feature_base ?? baseOfRepo(repo)));
-
 /**
  * The pull request each task given is bound to, by pullRequestOfTask over those of its feature branch that can deliver
  * it, else its own; null for a task none takes. A review of a whole branch is bound the same way, by the commit it
  * judged and its time as the time it closed. `baseOfRepo` gives a repo's base branch by its path, asked only for work
  * on no feature branch. Two reads, whatever the number of tasks.
  */
-export function taskBindings(db: Database, tasks: readonly BindableTask[], baseOfRepo: (repo: string) => string | null): Map<string, BoundPullRequest | null> {
+export function taskBindings(db: Database, tasks: readonly BindableTask[], baseOfRepo: BaseOfRepo): Map<string, BoundPullRequest | null> {
   const json = (values: Array<string | null>) => JSON.stringify([...new Set(values.filter((value) => value !== null))]);
   const linked = db.query(BRANCH_PULL_REQUESTS_SQL).all(json(tasks.map((task) => task.id)), json(tasks.map((task) => task.feature_id))) as StoredBranchPullRequest[];
   const delivering = linked.filter((row) => canDeliver(row, baseOfRepo)).sort((a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at) || (a.id < b.id ? -1 : 1));

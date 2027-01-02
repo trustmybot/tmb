@@ -62,12 +62,12 @@ test("each ID the runs and sessions hold gets one row, filled by the open, with 
     { id: "mystery-1", family: null, model: null, version: null },
   ];
   expect(s.models.list()).toEqual(models);
-  expect(peek(rowsOf)).toEqual({ ...rows, local_runs: [] });
+  expect(peek(rowsOf)).toEqual({ ...rows, local_runs: [], decision_links: [] });
   expect(events()).toEqual(before);
   expect(peek((db) => db.query("SELECT (SELECT count(*) FROM model_builds) AS builds, (SELECT user_version FROM pragma_user_version) AS version").get())).toEqual({ builds: 0, version: SCHEMA_VERSION });
 
   s.rebuildProjections();
-  expect(peek(rowsOf)).toEqual({ ...rows, local_runs: [] });
+  expect(peek(rowsOf)).toEqual({ ...rows, local_runs: [], decision_links: [] });
   expect(s.models.list()).toEqual(models);
 });
 
