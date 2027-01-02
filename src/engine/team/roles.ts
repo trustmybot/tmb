@@ -11,7 +11,7 @@ import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { rewriteRoleLinks } from "./role-links.ts";
 import { isSessionModel, SESSION_MODEL, startsByCommand } from "./role-models.ts";
-import { FORMER_CREATOR, keptFormerCreatorFile, keptReviewFiles } from "./role-skills.ts";
+import { FORMER_CREATOR, keptFormerCreatorFile, keptReviewFiles, reviewerFallback } from "./role-skills.ts";
 import { FORMER_SKILLS } from "./skills.ts";
 
 export { CAPABILITIES, type Capability };
@@ -164,6 +164,7 @@ function currentNamesIn(text: string, keepFormerCreator: boolean, keptReviews: R
     const review = REVIEW_DIRECTORY.exec(match);
     if (review) return reviewPath(match, review[1]!);
     if (name && keptReviews.has(name)) return match;
+    if (name && FORMER_SKILLS[name] === "tmb-review") return `tmb-review (references/${name.slice(4)}.md)`;
     if (formerPath !== undefined && !keepFormerCreator) return currentCreatorPath(formerPath, query, fragment);
     return name === undefined || (keepFormerCreator && name === FORMER_CREATOR) ? match : FORMER_NAMES[name]!;
   });
@@ -245,9 +246,16 @@ function skillsOf(store: Store, role: SubagentRole): { skills?: readonly string[
   return skills.length === 0 ? {} : { skills };
 }
 
+function shippedRolesFor(target?: { projectDir: string; host: string }): SubagentRole[] {
+  return SUBAGENT_ROLES.map((role) => {
+    const fallback = target && reviewerFallback(target.projectDir, target.host, role);
+    return fallback ? { ...role, prompt: fallback.prompt, skills: fallback.skills } : role;
+  });
+}
+
 /** The roles tmb ships, then the ones the project created, as they are before the project's settings. */
 function rolesOf(store: Store, target?: { projectDir: string; host: string }): SubagentRole[] {
-  return [...SUBAGENT_ROLES, ...store.listRoles().map((role) => createdSubagentRole(role, target))];
+  return [...shippedRolesFor(target), ...store.listRoles().map((role) => createdSubagentRole(role, target))];
 }
 
 /** The effort a role runs at on `host`: the project's pair for it, else its header's; undefined when it runs on the session's, its pair names none, or the host takes none. */
@@ -281,7 +289,7 @@ export function subagentRolesOf(store: Store, host: string): SubagentRole[] {
 export function projectSubagentRoles(projectDir: string, host: string): SubagentRole[] {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) {
-    if (opened.error.failure === "missing") return [...SUBAGENT_ROLES];
+    if (opened.error.failure === "missing") return shippedRolesFor({ projectDir, host });
     throw new Error(`tmb cannot ${opened.error.failure === "unwritable" ? "open" : "read"} the record for its roles: ${opened.error.message}`);
   }
   try {

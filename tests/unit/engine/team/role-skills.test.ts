@@ -185,7 +185,7 @@ test("legacy review names share one file and links keep their review procedure",
   withStore((store) => store.createRole(PLANNER, { name: "judge", purpose: "Reviews.", prompt }));
   const role = withStore((store) => subagentRolesOf(store, host).find(({ name }) => name === "judge")!);
   expect(role.prompt).toStartWith([
-    "Follow tmb-review and tmb-review.",
+    "Follow tmb-review (references/code-review.md) and tmb-review (references/system-review.md).",
     "[Doc](skills/tmb-review/references/doc-review.md?view=source#phase-3-a-feature-branchs-review)",
     "Read `tmb-review/references/models.md` and tmb-review/references/system-review.md.",
     "Keep my-tmb-code-review and [custom](tmb-doc-review/references/private.md).",

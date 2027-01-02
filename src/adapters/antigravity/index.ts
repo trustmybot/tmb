@@ -251,6 +251,7 @@ export const adapter = new AntigravityAdapter();
 
 registerSkillFile(HOST_ID, undefined, (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir), {
   file: adapter.projectSkills.skillFile,
+  reviewFallback: (dir, review) => adapter.parts.skillFiles.reviewFallback(dir, review),
   formerReviewFile: (dir, name, review) => adapter.parts.skillFiles.formerReviewFile(dir, name, review),
   hasMark: (text) => SKILL_FILE_MARK.hasMark(text),
 });

@@ -8,6 +8,7 @@ import { adapter as antigravity } from "../../../src/adapters/antigravity/index.
 import { adapter as claude } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { configFilePath, installSkill, readSkillInstall, SKILLS, subagentRolesOf } from "../../../src/engine/index.ts";
+import { roleSkillsText, SUBAGENT_ROLES } from "../../../src/engine/team/index.ts";
 import { toolServer, ToolSession } from "../../../src/engine/tools/server.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
@@ -312,7 +313,7 @@ test.each(HOSTS)("upgrades review files on $id without deleting edits", (host) =
     expect(readFileSync(edited, "utf8")).toBe(custom);
     expect(readFileSync(audit, "utf8")).toBe("My audit.");
     const roles = subagentRolesOf(project.store, host.id);
-    expect(roles.find(({ name }) => name === "custom")!.prompt).toStartWith("Use tmb-system-review and tmb-review.");
+    expect(roles.find(({ name }) => name === "custom")!.prompt).toStartWith("Use tmb-system-review and tmb-review (references/code-review.md).");
     const role = roles.find(({ name }) => name === "reviewer")!;
     expect(role.skills).toEqual(["tmb-review"]);
     for (const kind of ["code", "doc", "system"]) {
@@ -334,10 +335,33 @@ test.each(HOSTS)("retains role targets through a review name collision on $id", 
   for (let pass = 0; pass < 2; pass++) {
     files.setUp(project.dir, SKILLS);
     expect(judge().prompt).toStartWith(prompt);
+    const roles = subagentRolesOf(project.store, host.id);
+    const reviewer = roles.find(({ name }) => name === "reviewer")!;
+    expect(reviewer.skills).toEqual(["tmb-code-review", "tmb-doc-review"]);
+    host.parts.roleFiles.setUp(project.dir, roles);
+    const rendered = readFileSync(host.parts.roleFiles.filePath(project.dir, "reviewer"), "utf8");
+    expect(rendered).toContain("Start with tmb-code-review");
+    expect(rendered).toContain("tmb-doc-review");
+    expect(rendered).not.toContain("tmb-review");
+    const load = roleSkillsText(project.dir, host.id, SUBAGENT_ROLES.find(({ name }) => name === "reviewer")!);
+    expect(load).toContain("Load the skills tmb-code-review, tmb-doc-review");
+    expect(load).not.toContain(replacement);
     expect(readFileSync(replacement, "utf8")).toBe("Personal review.");
     for (const { name } of formerReviews) expect(existsSync(files.filePath(project.dir, name))).toBe(true);
   }
   rmSync(replacement);
   files.setUp(project.dir, SKILLS);
-  expect(judge().prompt).toStartWith("Read [guide](tmb-review/references/doc-review.md) and use tmb-review.");
+  expect(judge().prompt).toStartWith("Read [guide](tmb-review/references/doc-review.md) and use tmb-review (references/system-review.md).");
+});
+
+test.each(HOSTS)("reports a review collision with no shipped fallback on $id", (host) => {
+  const file = host.parts.skillFiles.filePath(project.dir, "tmb-review");
+  put(file, "Personal review.");
+  const roles = subagentRolesOf(project.store, host.id);
+  host.parts.roleFiles.setUp(project.dir, roles);
+  const rendered = readFileSync(host.parts.roleFiles.filePath(project.dir, "reviewer"), "utf8");
+  expect(rendered).toContain("Review skill conflict");
+  expect(rendered).not.toContain("Start with tmb-review");
+  expect(roles.find(({ name }) => name === "reviewer")!.skills ?? []).not.toContain("tmb-review");
+  expect(readFileSync(file, "utf8")).toBe("Personal review.");
 });

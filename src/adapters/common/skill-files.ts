@@ -210,6 +210,18 @@ export class SkillFiles extends MarkedFiles<Skill> {
     return undefined;
   }
 
+  /** Undefined for a normal install. On a collision only unedited shipped procedures can stand in for the Reviewer. */
+  reviewFallback(projectDir: string, review: Skill): string[] | undefined {
+    const replacement = this.filePath(projectDir, review.name);
+    if ((!existsSync(replacement) || (this.isOurs(replacement) && !this.isEdited(replacement))) &&
+        this.ownedReferences(projectDir, review).length === (review.references?.length ?? 0)) return undefined;
+    return FORMER_REVIEWS.filter((name) => {
+      const file = this.filePath(projectDir, name);
+      return lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isDirectory() &&
+        lstatSync(file, { throwIfNoEntry: false })?.isFile() && this.isOurs(file) && !this.isEdited(file);
+    });
+  }
+
   /** Role files can be rendered before skill setup, so predict which old targets setup will keep. */
   formerReviewFile(projectDir: string, name: string, review: Skill): string | undefined {
     if (!FORMER_REVIEWS.includes(name)) return undefined;
@@ -217,10 +229,7 @@ export class SkillFiles extends MarkedFiles<Skill> {
     if (!lstatSync(path.dirname(former), { throwIfNoEntry: false })?.isDirectory()) return undefined;
     if (!lstatSync(former, { throwIfNoEntry: false })?.isFile()) return undefined;
     if (!this.isOurs(former) || this.isEdited(former)) return former;
-    const replacement = this.filePath(projectDir, review.name);
-    if (existsSync(replacement) && (!this.isOurs(replacement) || this.isEdited(replacement))) return former;
-    const owned = this.ownedReferences(projectDir, review);
-    return owned.length === (review.references?.length ?? 0) ? undefined : former;
+    return this.reviewFallback(projectDir, review) === undefined ? undefined : former;
   }
 
   protected override keptRetiredFiles(projectDir: string, skills: readonly Skill[]): readonly string[] {
