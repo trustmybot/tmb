@@ -9,9 +9,9 @@ type SkillFileOf = (projectDir: string, name: string) => string;
 type ProjectSkillFiles = {
   file: SkillFileOf;
   hasMark: (text: string) => boolean;
-  keptDocReferences?: (dir: string) => string[];
+  keptReferences?: (dir: string, name: string) => string[];
   reviewFallback?: (dir: string, review: Skill) => string[] | undefined;
-  formerReviewFile?: (dir: string, name: string, review: Skill) => string | undefined;
+  formerSkillFile?: (dir: string, name: string, skill: Skill) => string | null | undefined;
 };
 
 const skillFiles = new Map<string, { file?: SkillFileOf; formerCreatorFile?: (projectDir: string) => string | undefined; projectFiles?: ProjectSkillFiles }>();
@@ -80,18 +80,19 @@ export function reviewerFallback(projectDir: string, host: string, role: { name?
   return { skills, prompt, instruction };
 }
 
-export function keptDocReferences(projectDir: string, host: string): string[] {
-  return skillFiles.get(host)?.projectFiles?.keptDocReferences?.(projectDir) ?? [];
+export function keptReferences(projectDir: string, host: string, name: string): string[] {
+  return skillFiles.get(host)?.projectFiles?.keptReferences?.(projectDir, name) ?? [];
 }
 
-export function keptReviewFiles(projectDir: string, host: string, prompt: string): Map<string, string> {
-  const kept = new Map<string, string>();
-  const locate = skillFiles.get(host)?.projectFiles?.formerReviewFile;
+export function keptSkillFiles(projectDir: string, host: string, prompt: string): Map<string, string | null> {
+  const kept = new Map<string, string | null>();
+  const locate = skillFiles.get(host)?.projectFiles?.formerSkillFile;
   if (!locate) return kept;
   for (const name of promptWords(prompt)) {
-    if (FORMER_SKILLS[name] !== "tmb-review") continue;
-    const file = locate(projectDir, name, REVIEW);
-    if (file) kept.set(name, file);
+    const replacement = FORMER_SKILLS[name];
+    if (replacement !== "tmb-review" && replacement !== "tmb-self-improvement") continue;
+    const file = locate(projectDir, name, SKILLS.find((skill) => skill.name === replacement)!);
+    if (file !== undefined) kept.set(name, file);
   }
   return kept;
 }
@@ -112,8 +113,8 @@ export function roleSkillsText(projectDir: string, host: string, original: { nam
   const files = fileOf === undefined ? [] : skillsNamed(role).map((name) => ({ name, file: fileOf(projectDir, name) })).filter(({ file }) => existsSync(file));
   const former = keptFormerCreatorFile(projectDir, host, role.prompt);
   if (former !== undefined && !files.some(({ name }) => name === FORMER_CREATOR)) files.push({ name: FORMER_CREATOR, file: former });
-  for (const [name, file] of keptReviewFiles(projectDir, host, unescapeMarkdown(role.prompt))) {
-    if (!files.some((entry) => entry.name === name)) files.push({ name, file });
+  for (const [name, file] of keptSkillFiles(projectDir, host, unescapeMarkdown(role.prompt))) {
+    if (file && !files.some((entry) => entry.name === name)) files.push({ name, file });
   }
   if (files.length === 0) return load;
   const list = files.map(({ name, file }) => `- ${name}: ${file}`).join("\n");

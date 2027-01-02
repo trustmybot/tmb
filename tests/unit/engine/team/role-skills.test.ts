@@ -218,8 +218,8 @@ test("keeps escaped custom review destinations and unrelated text intact", () =>
   registerSkillFile(host, undefined, undefined, {
     file: (dir, name) => path.join(dir, name, "SKILL.md"),
     hasMark: () => false,
-    formerReviewFile: (dir, name) => name === "tmb-code-review" ? path.join(dir, name, "SKILL.md") : undefined,
-    keptDocReferences: () => ["references/audit.md"],
+    formerSkillFile: (dir, name) => name === "tmb-code-review" ? path.join(dir, name, "SKILL.md") : undefined,
+    keptReferences: () => ["references/audit.md"],
   });
   const prompt = String.raw`[code](tmb\-code\-review/SKILL.md) [audit](tmb-doc-review\/references\/audit\.md)
 [custom](tmb-system-review\/private.md) [other](files\/notes\.md) Keep tmb\-system\-review and \*literal\*.`;
@@ -236,3 +236,17 @@ for (const suffix of [String.raw`\?view=source#notes`, String.raw`\#notes`]) {
       .toStartWith(`[doc](tmb-review/references/doc-review.md${suffix})\n`);
   });
 }
+
+test("migrates only known self-improvement paths in role prose, links and code", () => {
+  const role = withStore((store) => store.listRoles().find(({ name }) => name === "designer")!);
+  const prompt = [
+    "Use tmb-self-improving and tmb-self-improving/references/tests.md.",
+    String.raw`[guide](../tmb\-self\-improving/references/code-review\.md?q=1#notes)`,
+    "Read `tmb-self-improving/SKILL.md` and [mine](tmb-self-improving/references/private.md).",
+  ].join("\n");
+  expect(createdSubagentRole({ ...role, prompt }).prompt).toStartWith([
+    "Use tmb-self-improvement and tmb-self-improvement/references/test-process-improvement.md.",
+    "[guide](../tmb-self-improvement/references/software-process-improvement.md?q=1#notes)",
+    "Read `tmb-self-improvement/SKILL.md` and [mine](tmb-self-improving/references/private.md).",
+  ].join("\n"));
+});

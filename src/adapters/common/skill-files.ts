@@ -26,6 +26,12 @@ const DOC_REVIEW_HASHES = new Map([
   ["references/toolchain.md", "733274618e4af79555d48bab6c3a318ac63a6d8e9fdd7325a639a81776674f82"],
 ]);
 
+const FORMER_IMPROVEMENT = "tmb-self-improving";
+const IMPROVEMENT_HASHES = new Map([
+  ["references/code-review.md", "cde29d94e73a6319f9f12eb6f0d70863d154f0c87aa30dbd076a0de2f5d13569"],
+  ["references/tests.md", "29b361c8dbf7e796d4bc5b59f5bc269d2f50bfd44274fccb1a79dcc926afca07"],
+]);
+
 const RETIRED_CREATOR = "tmb-skill-creator";
 const CREATOR_REPLACEMENT = "tmb-prompt-engineering";
 
@@ -35,6 +41,12 @@ const RELEASED_CREATOR_REFERENCE_HASHES = new Map([
   ["references/evaluation.md", "7dfb8b23eeff5202c79ec18baa332dfcc959dea2d37d10012e2646502e0a339b"],
   ["references/patterns.md", "52704b4ce05131f47e12197c85e32ff1bd1aafb455056bd43da52e467a871a51"],
   ["references/templates.md", "f5546abe739309329ca04f9dbcb162f3109236bf2b18332b22fde75fd74f1d15"],
+]);
+
+const RETIRED_HASHES = new Map([
+  [RETIRED_CREATOR, RELEASED_CREATOR_REFERENCE_HASHES],
+  ["tmb-doc-review", DOC_REVIEW_HASHES],
+  [FORMER_IMPROVEMENT, IMPROVEMENT_HASHES],
 ]);
 
 /**
@@ -212,29 +224,36 @@ export class SkillFiles extends MarkedFiles<Skill> {
   }
 
   /** A customized reference can outlive its retired SKILL.md. Predict deletion only for recorded, shipped bytes. */
-  keptDocReferences(projectDir: string): string[] {
-    const main = this.filePath(projectDir, "tmb-doc-review");
+  keptReferences(projectDir: string, name: string): string[] {
+    const hashes = RETIRED_HASHES.get(name);
+    if (!hashes) return [];
+    const main = this.filePath(projectDir, name);
     const folder = path.dirname(main);
-    const refs = [...DOC_REVIEW_HASHES.keys()].filter((ref) => this.stateOf(folder, ref) === "file");
+    const refs = [...hashes.keys()].filter((ref) => this.stateOf(folder, ref) !== "missing");
     if (!refs.length || !lstatSync(main, { throwIfNoEntry: false })?.isFile()) return refs;
     const recorded = this.recorded(main);
-    return refs.filter((ref) => !recorded.includes(ref) || !matchesRelease(path.join(folder, ref), DOC_REVIEW_HASHES.get(ref)));
+    return refs.filter((ref) => this.stateOf(folder, ref) === "unsafe" || !recorded.includes(ref) || !matchesRelease(path.join(folder, ref), hashes.get(ref)));
+  }
+
+  private replacementBlocked(projectDir: string, skill: Skill): boolean {
+    const replacement = this.filePath(projectDir, skill.name);
+    try {
+      const folder = lstatSync(path.dirname(replacement), { throwIfNoEntry: false });
+      if (!folder) return false;
+      if (folder.isDirectory()) {
+        const main = lstatSync(replacement, { throwIfNoEntry: false });
+        if ((!main || (main.isFile() && this.isOurs(replacement) && !this.isEdited(replacement))) &&
+            this.ownedReferences(projectDir, skill).length === (skill.references?.length ?? 0)) return false;
+      }
+    } catch {
+      // An unreadable replacement is a collision.
+    }
+    return true;
   }
 
   /** Undefined for a normal install. On a collision only unedited shipped procedures can stand in for the Reviewer. */
   reviewFallback(projectDir: string, review: Skill): string[] | undefined {
-    const replacement = this.filePath(projectDir, review.name);
-    try {
-      const folder = lstatSync(path.dirname(replacement), { throwIfNoEntry: false });
-      if (!folder) return undefined;
-      if (folder.isDirectory()) {
-        const main = lstatSync(replacement, { throwIfNoEntry: false });
-        if ((!main || (main.isFile() && this.isOurs(replacement) && !this.isEdited(replacement))) &&
-            this.ownedReferences(projectDir, review).length === (review.references?.length ?? 0)) return undefined;
-      }
-    } catch {
-      // An unreadable replacement is a collision. Only verified former skills can stand in.
-    }
+    if (!this.replacementBlocked(projectDir, review)) return undefined;
     return FORMER_REVIEWS.filter((name) => {
       const file = this.filePath(projectDir, name);
       try {
@@ -246,14 +265,18 @@ export class SkillFiles extends MarkedFiles<Skill> {
     });
   }
 
-  /** Role files can be rendered before skill setup, so predict which old targets setup will keep. */
-  formerReviewFile(projectDir: string, name: string, review: Skill): string | undefined {
-    if (!FORMER_REVIEWS.includes(name)) return undefined;
+  /** Before setup, predict a retained path, null to preserve the name without a usable path, or undefined to migrate. */
+  formerSkillFile(projectDir: string, name: string, skill: Skill): string | null | undefined {
+    if (name !== FORMER_IMPROVEMENT && !FORMER_REVIEWS.includes(name)) return undefined;
     const former = this.filePath(projectDir, name);
-    if (!lstatSync(path.dirname(former), { throwIfNoEntry: false })?.isDirectory()) return undefined;
-    if (!lstatSync(former, { throwIfNoEntry: false })?.isFile()) return undefined;
+    const folder = lstatSync(path.dirname(former), { throwIfNoEntry: false });
+    const main = folder?.isDirectory() && lstatSync(former, { throwIfNoEntry: false });
+    if (!main || !main.isFile()) {
+      if (name === FORMER_IMPROVEMENT && (main || folder?.isSymbolicLink() || this.replacementBlocked(projectDir, skill))) return null;
+      return undefined;
+    }
     if (!this.isOurs(former) || this.isEdited(former)) return former;
-    return this.reviewFallback(projectDir, review) === undefined ? undefined : former;
+    return this.replacementBlocked(projectDir, skill) ? former : undefined;
   }
 
   protected override keptRetiredFiles(projectDir: string, skills: readonly Skill[]): readonly string[] {
@@ -262,10 +285,10 @@ export class SkillFiles extends MarkedFiles<Skill> {
       const former = this.formerCreatorFile(projectDir);
       if (former !== undefined) kept.push(former);
     }
-    const review = skills.find(({ name }) => name === "tmb-review");
-    if (review) {
-      for (const name of FORMER_REVIEWS) {
-        const file = this.formerReviewFile(projectDir, name, review);
+    for (const skill of skills) {
+      const names = skill.name === "tmb-review" ? FORMER_REVIEWS : skill.name === "tmb-self-improvement" ? [FORMER_IMPROVEMENT] : [];
+      for (const name of names) {
+        const file = this.formerSkillFile(projectDir, name, skill);
         // Let MarkedFiles report edited files through editedGone.
         if (file && this.isOurs(file) && !this.isEdited(file)) kept.push(file);
       }
@@ -283,7 +306,7 @@ export class SkillFiles extends MarkedFiles<Skill> {
     for (const main of removed) {
       const folder = path.dirname(main);
       const name = path.basename(folder);
-      const knownHashes = !retiring ? undefined : name === RETIRED_CREATOR ? RELEASED_CREATOR_REFERENCE_HASHES : name === "tmb-doc-review" ? DOC_REVIEW_HASHES : undefined;
+      const knownHashes = retiring ? RETIRED_HASHES.get(name) : undefined;
       for (const ref of references.get(main) ?? []) deleteReference(folder, ref, this.spec.skillFile, knownHashes);
       if (existsSync(folder) && readdirSync(folder).length === 0) rmdirSync(folder);
     }
@@ -345,7 +368,7 @@ export class SkillFiles extends MarkedFiles<Skill> {
     return readdirSync(dir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => path.join(dir, entry.name, this.spec.skillFile))
-      .filter((file) => existsSync(file) && this.isOurs(file))
+      .filter((file) => lstatSync(file, { throwIfNoEntry: false })?.isFile() && this.isOurs(file))
       .sort()
       .filter(only);
   }

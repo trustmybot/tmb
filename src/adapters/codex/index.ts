@@ -488,8 +488,8 @@ export const adapter = new CodexAdapter();
 
 registerSkillFile(HOST_ID, (projectDir, name) => adapter.parts.skillFiles.filePath(projectDir, name), (projectDir) => adapter.parts.skillFiles.formerCreatorFile(projectDir), {
   file: adapter.projectSkills.skillFile,
-  keptDocReferences: (dir) => adapter.parts.skillFiles.keptDocReferences(dir),
+  keptReferences: (dir, name) => adapter.parts.skillFiles.keptReferences(dir, name),
   reviewFallback: (dir, review) => adapter.parts.skillFiles.reviewFallback(dir, review),
-  formerReviewFile: (dir, name, review) => adapter.parts.skillFiles.formerReviewFile(dir, name, review),
+  formerSkillFile: (dir, name, skill) => adapter.parts.skillFiles.formerSkillFile(dir, name, skill),
   hasMark: (text) => SKILL_FILE_MARK.hasMark(text),
 });

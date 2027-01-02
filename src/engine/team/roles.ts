@@ -11,7 +11,7 @@ import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { rewriteRoleLinks } from "./role-links.ts";
 import { isSessionModel, SESSION_MODEL, startsByCommand } from "./role-models.ts";
-import { FORMER_CREATOR, keptDocReferences, keptFormerCreatorFile, keptReviewFiles, REVIEW_CONFLICT, reviewFallback, reviewerFallback, unescapeMarkdown } from "./role-skills.ts";
+import { FORMER_CREATOR, keptReferences, keptFormerCreatorFile, keptSkillFiles, REVIEW_CONFLICT, reviewFallback, reviewerFallback, unescapeMarkdown } from "./role-skills.ts";
 import { FORMER_SKILLS } from "./skills.ts";
 
 export { CAPABILITIES, type Capability };
@@ -136,10 +136,15 @@ const FORMER_NAMES_ALTERNATION = Object.keys(FORMER_NAMES)
   .join("|");
 const FORMER_NAME_WORD = String.raw`(?<![A-Za-z0-9_-])(?:${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-])`;
 const HAS_FORMER_NAME = new RegExp(FORMER_NAME_WORD, "u");
-const REVIEW_DIRECTORY = /(?:^|(?<=\/))(tmb-(?:code|doc|system)-review)\//u;
-const REVIEW_PATH = String.raw`tmb-(?:code|doc|system)-review/[^\s<>()\[\]\x60"']*`;
+const IMPROVEMENT_PATHS = new Map([
+  ["SKILL.md", "SKILL.md"],
+  ["references/code-review.md", "references/software-process-improvement.md"],
+  ["references/tests.md", "references/test-process-improvement.md"],
+]);
+const RETIRED_DIRECTORY = /(?:^|(?<=\/))(tmb-(?:(?:code|doc|system)-review|self-improving))\//u;
+const RETIRED_PATH = String.raw`tmb-(?:(?:code|doc|system)-review|self-improving)/[^\s<>()\[\]\x60"']*`;
 const PROMPT_NAME_PATTERN = new RegExp(
-  String.raw`(?<![A-Za-z0-9_-])(?:${REVIEW_PATH}|${CURRENT_SKILL_PATH}|${FORMER_SKILL_PATH}|(${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-]))`,
+  String.raw`(?<![A-Za-z0-9_-])(?:${RETIRED_PATH}|${CURRENT_SKILL_PATH}|${FORMER_SKILL_PATH}|(${FORMER_NAMES_ALTERNATION})(?![A-Za-z0-9_-]))`,
   "gu",
 );
 
@@ -154,26 +159,33 @@ function currentNamesIn(text: string, target?: { projectDir: string; host: strin
   const names = unescapeMarkdown(text);
   if (!HAS_FORMER_NAME.test(names)) return text;
 
-  const keptReviews = target ? keptReviewFiles(target.projectDir, target.host, names) : new Map<string, string>();
-  const keptRefs = target && names.includes("tmb-doc-review/") ? keptDocReferences(target.projectDir, target.host) : [];
+  const keptSkills = target ? keptSkillFiles(target.projectDir, target.host, names) : new Map<string, string>();
+  const keptRefs = new Map<string, string[]>();
+  for (const name of ["tmb-doc-review", "tmb-self-improving"]) {
+    if (target && names.includes(name + "/")) keptRefs.set(name, keptReferences(target.projectDir, target.host, name));
+  }
   const keepFormerCreator = target !== undefined && keptFormerCreatorFile(target.projectDir, target.host, text) !== undefined;
   let migratesReview = false;
-  const reviewPath = (value: string, name: string, context: "prose" | "markdown" | "code") => {
-    if (keptReviews.has(name)) return value;
+  const retiredPath = (value: string, name: string, context: "prose" | "markdown" | "code") => {
+    if (keptSkills.has(name)) return value;
     const rest = value.slice(value.indexOf("/") + 1);
     const file = rest.split(context === "markdown" ? /\\?[?#]/u : /[?#]/u, 1)[0]!;
     const bare = context === "prose" ? file.replace(/[.,;:!]+$/u, "") : file;
     const normalized = context === "markdown" ? unescapeMarkdown(bare) : bare.replace(/\\\./gu, ".");
-    if (name === "tmb-doc-review" && keptRefs.includes(normalized)) return value;
+    if (keptRefs.get(name)?.includes(normalized)) return value;
+    if (name === "tmb-self-improving") {
+      const current = IMPROVEMENT_PATHS.get(normalized);
+      return current ? `tmb-self-improvement/${current}${rest.slice(bare.length)}` : value;
+    }
     const doc = name === "tmb-doc-review" && /^references\/(audit|models|toolchain)\.md$/u.test(normalized);
     if (!doc && normalized !== "SKILL.md") return value;
     migratesReview = true;
     return doc ? `tmb-review/${rest}` : `tmb-review/references/${name.slice(4)}.md${rest.slice(bare.length)}`;
   };
   const prose = (value: string) => value.replace(PROMPT_NAME_PATTERN, (match, formerPath: string | undefined, query: string | undefined, fragment: string | undefined, name: string | undefined) => {
-    const review = REVIEW_DIRECTORY.exec(match);
-    if (review) return reviewPath(match, review[1]!, "prose");
-    if (name && keptReviews.has(name)) return match;
+    const retired = RETIRED_DIRECTORY.exec(match);
+    if (retired) return retiredPath(match, retired[1]!, "prose");
+    if (name && keptSkills.has(name)) return match;
     if (name && FORMER_SKILLS[name] === "tmb-review") {
       migratesReview = true;
       return `tmb-review (references/${name.slice(4)}.md)`;
@@ -188,8 +200,8 @@ function currentNamesIn(text: string, target?: { projectDir: string; host: strin
     let start = 0;
     for (let slash = file.indexOf("/"); slash !== -1; slash = file.indexOf("/", start)) {
       const segment = file.slice(start, slash + 1);
-      const review = REVIEW_DIRECTORY.exec(context === "markdown" ? unescapeMarkdown(segment) : segment);
-      if (review) return value.slice(0, start) + reviewPath(value.slice(start), review[1]!, context);
+      const retired = RETIRED_DIRECTORY.exec(context === "markdown" ? unescapeMarkdown(segment) : segment);
+      if (retired) return value.slice(0, start) + retiredPath(value.slice(start), retired[1]!, context);
       start = slash + 1;
     }
     const creator = CREATOR_DIRECTORY.exec(file);
@@ -199,7 +211,7 @@ function currentNamesIn(text: string, target?: { projectDir: string; host: strin
         separator + currentCreatorPath(formerPath, query, fragment && unescapeMarkdown(fragment)));
     }
     return file.replace(FORMER_SKILL_DIRECTORY, (match, separator: string, name: string) => {
-      if (keptReviews.has(name) || (keepFormerCreator && name === FORMER_CREATOR)) return match;
+      if (keptSkills.has(name) || (keepFormerCreator && name === FORMER_CREATOR)) return match;
       if (FORMER_SKILLS[name] === "tmb-review") migratesReview = true;
       return separator + FORMER_SKILLS[name]!;
     }) + (suffix === -1 ? "" : value.slice(suffix));

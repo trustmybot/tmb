@@ -408,3 +408,66 @@ test.each(HOSTS)("diagnoses a missing legacy route in a created role on $id", (h
   expect(role.prompt).not.toContain("tmb-review");
   expect(roleSkillsText(project.dir, host.id, role)).not.toContain(file);
 });
+
+const formerImprovement = "tmb-self-improving";
+const improvement = "tmb-self-improvement";
+
+test.each(HOSTS)("migrates self-improvement and retains custom references on $id", async (host) => {
+  const files = host.parts.skillFiles;
+  const old = files.filePath(project.dir, formerImprovement);
+  files.write(project.dir, [{ name: formerImprovement, description: "Learn", prompt: "Learn.",
+    references: [{ path: "references/tests.md", text: "Original" }] }]);
+  const custom = path.join(path.dirname(old), "references/tests.md");
+  put(custom, "My notes");
+  const prompt = "Use tmb-self-improving. [tests](tmb-self-improving/references/tests.md#mine) and `tmb-self-improving/references/code-review.md`.";
+  project.store.createRole(HUMAN, { name: "coach", purpose: "Learn.", prompt });
+  const coach = () => subagentRolesOf(project.store, host.id).find(({ name }) => name === "coach")!;
+  const expected = "Use tmb-self-improvement. [tests](tmb-self-improving/references/tests.md#mine) and `tmb-self-improvement/references/software-process-improvement.md`.";
+  expect(coach().prompt).toStartWith(expected);
+  for (let pass = 0; pass < 2; pass++) {
+    files.setUp(project.dir, SKILLS);
+    expect(existsSync(old)).toBe(false);
+    expect(readFileSync(custom, "utf8")).toBe("My notes");
+    expect(coach().prompt).toStartWith(expected);
+  }
+  const client = await connect(host.id);
+  for (const query of [formerImprovement.toUpperCase(), improvement, "retrospective", "recurring problems"]) {
+    const { matches } = await search(client, query);
+    expect(matches[0]).toMatchObject({ name: improvement, path: files.filePath(project.dir, improvement) });
+    expect(matches.filter(({ name }) => name.startsWith("tmb-self-"))).toHaveLength(1);
+  }
+});
+
+test.each(HOSTS)("protects edited and occupied self-improvement names on $id", (host) => {
+  const files = host.parts.skillFiles;
+  files.write(project.dir, [{ name: formerImprovement, description: "Learn", prompt: "Learn." }]);
+  const old = files.filePath(project.dir, formerImprovement);
+  const replacement = files.filePath(project.dir, improvement);
+  const prompt = "Use tmb-self-improving and [guide](tmb-self-improving/SKILL.md).";
+  project.store.createRole(HUMAN, { name: "coach", purpose: "Learn.", prompt });
+  put(replacement, "Personal");
+  for (const edited of [false, true]) {
+    if (edited) {
+      rmSync(replacement);
+      put(old, readFileSync(old, "utf8") + "My edits");
+    }
+    const before = readFileSync(old, "utf8");
+    files.setUp(project.dir, SKILLS);
+    if (!edited) expect(readFileSync(replacement, "utf8")).toBe("Personal");
+    expect(readFileSync(old, "utf8")).toBe(before);
+    const role = subagentRolesOf(project.store, host.id).find(({ name }) => name === "coach")!;
+    expect(role.prompt).toStartWith(prompt);
+    expect(roleSkillsText(project.dir, host.id, role)).toContain(old);
+  }
+});
+
+test.each(HOSTS)("does not redirect a former role to a personal replacement on $id", (host) => {
+  const files = host.parts.skillFiles;
+  put(files.filePath(project.dir, improvement), "Personal");
+  const prompt = "Use tmb-self-improving.";
+  project.store.createRole(HUMAN, { name: "coach", purpose: "Learn.", prompt });
+  files.setUp(project.dir, SKILLS);
+  const role = subagentRolesOf(project.store, host.id).find(({ name }) => name === "coach")!;
+  expect(role.prompt).toStartWith(prompt);
+  expect(roleSkillsText(project.dir, host.id, role)).not.toContain(improvement);
+});
