@@ -206,6 +206,13 @@ for (const destination of [String.raw`tmb-code-review\/SKILL.md`, String.raw`tmb
   });
 }
 
+test("preserves a long embedded text link while migrating a review instruction", () => {
+  const role = withStore((store) => store.listRoles().find(({ name }) => name === "designer")!);
+  const link = `[fixture](data:text/plain;base64,${Buffer.from("abc".repeat(30000)).toString("base64")})`;
+  expect(createdSubagentRole({ ...role, prompt: `Follow tmb-code-review. ${link}` }).prompt)
+    .toStartWith(`Follow tmb-review (references/code-review.md). ${link}\n`);
+});
+
 test("keeps escaped custom review destinations and unrelated text intact", () => {
   const host = "test-retained-review-links";
   registerSkillFile(host, undefined, undefined, {
@@ -217,7 +224,9 @@ test("keeps escaped custom review destinations and unrelated text intact", () =>
   const prompt = String.raw`[code](tmb\-code\-review/SKILL.md) [audit](tmb-doc-review\/references\/audit\.md)
 [custom](tmb-system-review\/private.md) [other](files\/notes\.md) Keep tmb\-system\-review and \*literal\*.`;
   const role = withStore((store) => store.listRoles().find(({ name }) => name === "designer")!);
-  expect(createdSubagentRole({ ...role, prompt }, { projectDir: project, host }).prompt).toStartWith(prompt + "\n");
+  const rendered = createdSubagentRole({ ...role, prompt }, { projectDir: project, host });
+  expect(rendered.prompt).toStartWith(prompt + "\n");
+  expect(roleSkillsText(project, host, rendered)).toContain(`- tmb-code-review: ${path.join(project, "tmb-code-review", "SKILL.md")}`);
 });
 
 for (const suffix of [String.raw`\?view=source#notes`, String.raw`\#notes`]) {
