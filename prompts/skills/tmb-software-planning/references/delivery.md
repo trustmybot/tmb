@@ -10,7 +10,7 @@ Trust the completed checklist and integrated range. Resolve new callers, evidenc
 
 Bring in the base when it moves and before review, unless `lacksBase.reviewHolds` allows review without it. Push before the first review. Once a pass or waiver has covered the branch, wait for one on the new tip before pushing. Use tmb-recovery for conflicts or failed reviews.
 
-Follow [review opening and launch](review-strategy.md#open-the-review). With explicit approval for multiple independent reviewers, [run the panel](review-strategy.md#run-a-panel). On a pass, judge the integrated change against the task design docs or issue decisions. Fix a misfit as a failed review. On a deep path, run tmb-system-review after a pass. Run the [product check](acceptance.md#the-product-check) before recommending delivery.
+Follow [review opening and launch](review-strategy.md#open-the-review). With explicit approval for multiple independent reviewers, [run the panel](review-strategy.md#run-a-panel). On a pass, judge the integrated change against the task design docs or issue decisions. Fix a misfit as a failed review. On a deep path, run the system review in tmb-review (references/system-review.md) after a pass unless the branch changes only docs. Run the [product check](acceptance.md#the-product-check) before recommending delivery.
 
 ## Open and merge the pull request
 

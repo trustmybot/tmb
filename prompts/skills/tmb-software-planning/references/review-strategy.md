@@ -5,7 +5,7 @@ A branch that changes only docs, prompts, skills or images gets independent doc 
 | Strategy | Independent reviewer | Planner | Configured review tests |
 |---|---|---|---|
 | Standard | Diff and direct callers | Use the automatic changed-line doc check | Module tests (`pr_tests.command`) |
-| Deep | Whole branch and transitive callers, high effort where available | Use tmb-doc-review for touched rules before launch. Run tmb-system-review after a pass, or earlier if it could change the plan. | Standard plus affected tests (`pr_tests.deep`) |
+| Deep | Whole branch and transitive callers, high effort where available | Use tmb-review (references/doc-review.md) for touched rules before launch. Run the system review in tmb-review (references/system-review.md) after a pass, or earlier if it could change the plan. | Standard plus affected tests (`pr_tests.deep`) |
 | Panel | Independent per host, with an answer round | Deep procedure and a ruling. User approval required. | Deep plus full suite (`pr_tests.panel`) |
 
 Review tests block before merge. After merge, project checks may cover dependent modules left out by standard review. A failure calls for a fix or revert. Follow project policy for full suites outside panels. A full system review requires the user's request.

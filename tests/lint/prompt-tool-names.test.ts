@@ -55,10 +55,10 @@ describe("prompts name only tools the server serves", () => {
 
 describe("scoped review evaluation fixtures", () => {
   const cases = [
-    "tmb-code-review/evals/uses-current-evidence-for-advice",
-    "tmb-doc-review/evals/keeps-scoped-decisions-in-force",
-    "tmb-doc-review/evals/reports-a-contradiction",
-    "tmb-system-review/evals/reports-without-issue-note",
+    "tmb-review/evals/uses-current-evidence-for-advice",
+    "tmb-review/evals/keeps-scoped-decisions-in-force",
+    "tmb-review/evals/reports-a-contradiction",
+    "tmb-review/evals/reports-without-issue-note",
   ];
 
   for (const name of cases) {

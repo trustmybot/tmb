@@ -73,8 +73,8 @@ test.each(HOSTS)("lists compact discovery and finds shipped skills on $id", asyn
   expect((await search(client, "paper review")).matches[0]?.name).toBe("tmb-paper-review");
   expect((await search(client, "code cleanup")).matches[0]?.name).toBe("tmb-code-cleanup");
   const mixed = (await search(client, "check a design and its documentation")).matches.map(({ name }) => name);
-  expect(mixed).toContain("tmb-system-review");
-  expect(mixed).toContain("tmb-doc-review");
+  expect(mixed).toContain("tmb-review");
+  for (const former of ["tmb-code-review", "tmb-doc-review", "tmb-system-review"]) expect(mixed).not.toContain(former);
   expect(await search(client, "zyxwvuts")).toEqual({ matches: [] });
   expect(await search(client, "...")).toEqual({ matches: [] });
 });

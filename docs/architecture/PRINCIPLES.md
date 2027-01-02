@@ -110,7 +110,7 @@ Each role owns one level of quality. No role repeats another's check: a repeated
 | Reviewer | The diff | Reads it cold and probes what depends on it. It is strict: a missed bug costs more than a rework. |
 
 - **Edge case.** The spec contradicts itself or a fact is missing. The worker stops and reports. It does not guess.
-- **System review is a fifth question, not a fifth gate.** Whether the design and its assumptions can reach the goal belongs to no role above; the planner runs the tmb-system-review skill in every deep review but that of a branch that changes only docs, reuses a review that still applies, and labels a review it ran in its own context a self-assessment.
+- **System review is a fifth question, not a fifth gate.** Whether the design and its assumptions can reach the goal belongs to no role above; the planner runs the system review in tmb-review in every deep review but that of a branch that changes only docs, reuses a review that still applies, and labels a review it ran in its own context a self-assessment.
 - **Why planner and reviewer both.** The planner knows the whole picture but reads a line for what it was meant to do. The reviewer did not write the change, so it catches the local bug the planner would explain away.
 
 ## 5. Code enforces, prompts judge

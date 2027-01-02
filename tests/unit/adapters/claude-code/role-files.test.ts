@@ -392,11 +392,11 @@ describe("role files", () => {
     expect(roleFileText(PLAIN)).not.toMatch(/^(model|effort):/m);
   });
 
-  test("the shipped roles' files carry their header's model, effort and turns; the worker's preloads the tmb-programming skill and the reviewer's the tmb-code-review skill", () => {
+  test("the shipped roles' files carry their header's model, effort and turns; the worker's preloads the tmb-programming skill and the reviewer's the tmb-review skill", () => {
     adapter.setup(project, BINARY);
     const frontmatterOf = (name: string) => readFileSync(roleFiles.filePath(project, name), "utf8").split(/^---$/m)[1]!;
     expect(frontmatterOf("worker")).toMatch(/^skills: \["tmb-programming"\]$/m);
-    expect(frontmatterOf("reviewer")).toMatch(/^skills: \["tmb-code-review"\]$/m);
+    expect(frontmatterOf("reviewer")).toMatch(/^skills: \["tmb-review"\]$/m);
     for (const role of ["worker", "reviewer"]) {
       const header = Bun.YAML.parse(readFileSync(path.join(REPO_ROOT, "prompts", "roles", role, "ROLE.md"), "utf8").split(/^---$/m)[1]!) as { model: string; effort: string; "max-turns"?: number };
       expect(frontmatterOf(role)).toContain(`model: ${JSON.stringify(header.model)}`);

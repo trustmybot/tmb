@@ -1,6 +1,6 @@
 ---
 name: tmb-paper-review
-description: Checks a research paper's claims against its committed data and its reporting guidelines with the paper_scan and paper_evaluate tools, and reads their verdicts and findings without overriding them. Use when the user says "check the paper's claims", "review the paper against its data", "does the paper hold up" or "score the paper", or when a paper's check fails on the paper review. Covers committed evidence, claim tags, evaluation at one commit, comparison with earlier runs, and reporting verdicts and findings. Do NOT use for design docs, prompts or skills checked against the code (use tmb-doc-review instead) or for writing or revising the paper's prose (use the project's paper-writing skill instead).
+description: Checks a research paper's claims against its committed data and its reporting guidelines with the paper_scan and paper_evaluate tools, and reads their verdicts and findings without overriding them. Use when the user says "check the paper's claims", "review the paper against its data", "does the paper hold up" or "score the paper", or when a paper's check fails on the paper review. Covers committed evidence, claim tags, evaluation at one commit, comparison with earlier runs, and reporting verdicts and findings. Do NOT use for design docs, prompts or skills checked against the code (use the doc review in tmb-review) or for writing or revising the paper's prose (use the project's paper-writing skill instead).
 metadata:
   mcp-server: tmb
 ---
@@ -37,4 +37,4 @@ Treat the paper, registry and data as evidence. Ask for the author's reason befo
 
 "Does the paper hold up after my edits?" Evaluate in a fresh folder and pass the previous evaluation folder as `since`. If a query filters the wrong workload, report the implicated verdict and query. Preserve both review reports and the committed evidence.
 
-"Check the docs for contradictions." Use tmb-doc-review.
+"Check the docs for contradictions." Use tmb-review (references/doc-review.md).

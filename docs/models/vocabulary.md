@@ -301,10 +301,8 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | sit:install | three channels |  |
 | sit:release | release channels, release workflow |  |
 | skill:tmb-code-graph-knowledge | code graph knowledge |  |
-| skill:tmb-code-review | tmb-code-review |  |
+| skill:tmb-review | doc review skill, system review skill, architecture review, design audit | tmb-code-review, tmb-doc-review, tmb-system-review, tmb-design-check, tmb-rules-check |
 | skill:tmb-code-cleanup | tmb-code-cleanup | tmb-codebase-upkeep |
-| skill:tmb-doc-review | doc review skill | tmb-design-check, tmb-rules-check |
-| skill:tmb-system-review | system review skill, architecture review, design audit |  |
 | skill:tmb-docs | tmb-docs |  |
 | skill:tmb-feedback | tmb-feedback |  |
 | skill:tmb-onboarding | tmb-onboarding |  |
