@@ -6,7 +6,7 @@ import path from "node:path";
 import { oldRoleModelsHost } from "./host-models.ts";
 import { PROJECT_DIR_NAME, withoutKeys } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
-import { ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
+import { ISSUE_SYNC_BEFORE_TABLE, isRolePair, issueSyncBeforeTable, BALANCER_CONFLICT, LEGACY_BALANCER_KEY, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
 import { isIgnoredKey, withoutIgnoredKeys } from "./retired-keys.ts";
 import { CONFIG_FILE_HEADER, configFileContents, lacksUnsetLines } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoleModels, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
@@ -72,6 +72,7 @@ export function normalisedSettings(storedFile: Record<string, unknown>): Setting
   const stored = withRepoDefaults(storedFile).flat;
   const settings: Record<string, unknown> = {};
   for (const name of SETTING_NAMES) settings[name] = stored[name] ?? null;
+  settings.quota_balancer ??= stored[LEGACY_BALANCER_KEY] ?? null;
   if (settings.role_models !== null) settings.role_models = hostRoleModelsRead(settings.role_models);
   if (settings.graph_resolution === null) settings.graph_resolution = stored[RESOLUTION_KEY_BEFORE_RENAME] ?? null;
   if (typeof stored[LEGACY_HOST_KEY] === "string" && stored[LEGACY_HOST_KEY].trim() !== "") {
@@ -123,7 +124,7 @@ function parseReason(message: string): string {
 }
 
 /** The old name a key read under its new one may sit at in the file. */
-const KEYS_BEFORE_RENAME: Readonly<Record<string, string>> = { graph_resolution: RESOLUTION_KEY_BEFORE_RENAME };
+const KEYS_BEFORE_RENAME: Readonly<Record<string, string>> = { graph_resolution: RESOLUTION_KEY_BEFORE_RENAME, quota_balancer: LEGACY_BALANCER_KEY };
 
 /**
  * The line of the key at `keyPath` in the file's text, else of the nearest table it sits in; a key
@@ -170,6 +171,7 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
     // An old key is read only when the new one is not set; then its value is the new one's.
     const renamedTo = Object.keys(KEYS_BEFORE_RENAME).find((now) => KEYS_BEFORE_RENAME[now] === key);
     const name = renamedTo !== undefined && !Object.hasOwn(stored, renamedTo) ? renamedTo : key;
+    if (name === LEGACY_BALANCER_KEY) refuse(BALANCER_CONFLICT, [key]);
     if (name === LEGACY_HOST_KEY) {
       try {
         validateLegacyHost(stored[key]);
@@ -190,6 +192,7 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
       else validateSetting(name as SettingName, SETTING_NAMES.includes(name as SettingName) ? settings[name as SettingName] : stored[key]);
     } catch (error) {
       if (!(error instanceof SettingError)) throw error;
+      if (key === LEGACY_BALANCER_KEY) refuse(error.message.replace("quota_balancer", key), [key, ...(error.keyPath?.slice(1) ?? [])]);
       refuse(error.message, [...where, ...(error.keyPath ?? [key])]);
     }
   }

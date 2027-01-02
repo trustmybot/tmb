@@ -63,22 +63,99 @@ describe("the file is the value in force", () => {
   test("an unset balancer leaves a complete file alone and an explicit false survives unrelated writes", () => {
     writeSetting(store, HUMAN, "base_branch", "main");
     const original = configText();
-    expect(original).not.toContain("work_balancer");
-    expect(readSettings(store).work_balancer).toBeNull();
+    expect(original).not.toContain("quota_balancer");
+    expect(readSettings(store).quota_balancer).toBeNull();
     expect(completeConfigFile(store)).toBe(false);
     expect(configText()).toBe(original);
-    writeSetting(store, HUMAN, "work_balancer", { enabled: false });
+    writeSetting(store, HUMAN, "quota_balancer", { enabled: false });
     writeSetting(store, HUMAN, "base_branch", "develop");
-    expect(configText()).toContain("work_balancer.enabled = false");
-    expect(readSettings(store).work_balancer).toEqual({ enabled: false });
+    expect(configText()).toContain("quota_balancer.enabled = false");
+    expect(readSettings(store).quota_balancer).toEqual({ enabled: false });
+  });
+
+  for (const enabled of [false, true]) {
+    test(`legacy balancer with enabled = ${enabled} keeps caps until and after a write`, () => {
+      const text = `work_balancer.enabled = ${enabled}\n[work_balancer.limits.codex]\nfive_hour = 0\nweekly = 85.5\n`;
+      writeFileSync(configFilePath(tmbDir), text);
+      const policy = { enabled, limits: { codex: { five_hour: 0, weekly: 85.5 } } };
+      expect(readSettings(store).quota_balancer).toEqual(policy);
+      expect(configText()).toBe(text);
+      writeSetting(store, HUMAN, "base_branch", "main");
+      expect(configText()).not.toContain("work_balancer");
+      expect(readSettings(store).quota_balancer).toEqual(policy);
+    });
+  }
+
+  test("legacy balancer table headers survive retired key cleanup", () => {
+    writeFileSync(configFilePath(tmbDir), '[host_roles]\ncodex = "planner"\n[work_balancer]\nenabled = false\n[work_balancer.limits.codex]\nweekly = 80\n');
+    expect(removeRetiredSettings(store)).toEqual(["work_balancer"]);
+    expect(readSettings(store)).toMatchObject({ host_roles: { codex: "planner" }, quota_balancer: { enabled: false, limits: { codex: { weekly: 80 } } } });
+  });
+
+  for (const key of ['"work\\U0000005Fbalancer"', '"work\\u005Fbalancer"']) {
+    for (const enabled of [`${key}.enabled = false`, `[${key}]\nenabled = false`]) {
+      test(`cleanup migrates ${enabled} once and keeps limits and unrelated settings`, () => {
+        const text = `# keep\n${enabled}\n[${key}.limits.codex]\nfive_hour = 0\nweekly = 85.5\n[host_roles]\ncodex = "planner"\n`;
+        writeFileSync(configFilePath(tmbDir), text);
+        const before = readSettings(store);
+        expect(before.quota_balancer).toEqual({ enabled: false, limits: { codex: { five_hour: 0, weekly: 85.5 } } });
+        expect(removeRetiredSettings(store)).toEqual(["work_balancer"]);
+        const cleaned = configText();
+        expect(Bun.TOML.parse(cleaned)).toEqual({ quota_balancer: before.quota_balancer, host_roles: { codex: "planner" } });
+        expect(cleaned).toContain("# keep\n");
+        expect(readSettings(store)).toEqual(before);
+        expect(removeRetiredSettings(store)).toEqual([]);
+        expect(configText()).toBe(cleaned);
+      });
+    }
+  }
+
+  test.each([
+    '"host\\U0000005Froles".claude-code = "reviewer" # keep {here}',
+    '"host\\u005Froles" = { claude-code = "reviewer" } # keep {here}',
+    '["host\\U0000005Froles"] # keep {here}\nclaude-code = "reviewer"',
+  ])("cleanup keeps both hosts with %s", (roles) => {
+    const text = 'host = "codex"\nwork_balancer.enabled=false\n' + roles + "\n";
+    writeFileSync(configFilePath(tmbDir), text);
+    const before = readSettings(store);
+    expect(before.host_roles).toEqual({ codex: "planner", "claude-code": "reviewer" });
+    expect(removeRetiredSettings(store)).toEqual(["host", "work_balancer"]);
+    const cleaned = configText();
+    expect(readSettings(store)).toEqual(before);
+    expect(cleaned).toContain("# keep {here}");
+    expect(removeRetiredSettings(store)).toEqual([]);
+    expect(configText()).toBe(cleaned);
+  });
+
+  test("cleanup preserves signed zero and comments on balancer settings", () => {
+    const text = "[work_balancer] # caps\nenabled=false\nlimits.codex.weekly=-0.0 # weekly\n";
+    writeFileSync(configFilePath(tmbDir), text);
+    const before = readSettings(store);
+    expect(before.quota_balancer?.limits?.codex?.weekly).toBe(-0);
+    expect(removeRetiredSettings(store)).toEqual(["work_balancer"]);
+    const cleaned = text.replace("work_balancer", "quota_balancer");
+    expect(configText()).toBe(cleaned);
+    expect(readSettings(store)).toEqual(before);
+    expect(removeRetiredSettings(store)).toEqual([]);
+    expect(configText()).toBe(cleaned);
+  });
+
+  test("conflicting balancer names block reads and cleanup", () => {
+    const text = "quota_balancer.enabled = false\nwork_balancer.enabled = true\n";
+    writeFileSync(configFilePath(tmbDir), text);
+    expect(() => readSettings(store)).toThrow(/work_balancer.*quota_balancer/);
+    expect(() => removeRetiredSettings(store)).toThrow(/work_balancer.*quota_balancer/);
+    expect(configText()).toBe(text);
   });
 
   test("rejects a malformed subscription cap at its line instead of dropping it", () => {
     const file = configFilePath(tmbDir);
     writeFileSync(file, "work_balancer.enabled = true\n[work_balancer.limits.codex]\nweekly = 101\n");
     expect(() => readSettings(store)).toThrow(`${file}:3: work_balancer.limits.codex.weekly`);
-    writeFileSync(file, "work_balancer.enabled = true\nwork_balancer.limits = 2026-01-01\n");
-    expect(() => readSettings(store)).toThrow(`${file}:2: work_balancer.limits must be a table`);
+    writeFileSync(file, "quota_balancer.enabled = true\n[quota_balancer.limits.codex]\nweekly = 101\n");
+    expect(() => readSettings(store)).toThrow(`${file}:3: quota_balancer.limits.codex.weekly`);
+    writeFileSync(file, "quota_balancer.enabled = true\nquota_balancer.limits = 2026-01-01\n");
+    expect(() => readSettings(store)).toThrow(`${file}:2: quota_balancer.limits must be a table`);
   });
 
   test("a value in the file is read, though the record holds another", () => {
@@ -519,7 +596,7 @@ describe("the comment of each key", () => {
       tmb_files: "shared",
       host_roles: { "claude-code": "planner", codex: "reviewer" },
       role_hosts: { worker: "codex", reviewer: "claude-code" },
-      work_balancer: { enabled: true },
+      quota_balancer: { enabled: true },
       role_models: { "claude-code": { worker: { model: "m # 1", effort: "high" } }, codex: { worker: { model: "m2" } } },
       dashboard: { color_mode: "dark", background: "rain", font: "geist", docks: "shown", identity: "hidden" },
       graph_resolution: "name-based",
@@ -645,8 +722,8 @@ describe("a setting left unset", () => {
 
   test("is in the file, written with its default or commented out as not set, and each commented-out one reads as null", () => {
     expect(read(EMPTY)).toEqual({ ...defaultSettings(), ...WRITTEN_DEFAULTS });
-    expect(EMPTY).not.toContain("work_balancer");
-    for (const name of SETTING_NAMES.filter((key) => key !== "work_balancer")) expect(EMPTY).toMatch(new RegExp(`^(?:# )?\\[?${name}(?:[.\\]]| = )`, "m"));
+    expect(EMPTY).not.toContain("quota_balancer");
+    for (const name of SETTING_NAMES.filter((key) => key !== "quota_balancer")) expect(EMPTY).toMatch(new RegExp(`^(?:# )?\\[?${name}(?:[.\\]]| = )`, "m"));
     for (const name of Object.keys(WRITTEN_DEFAULTS)) expect(EMPTY).not.toMatch(new RegExp(`^# ${name} = `, "m"));
     expect(readSettings(store)).toEqual({ ...defaultSettings(), ...WRITTEN_DEFAULTS });
   });
@@ -1131,7 +1208,7 @@ describe("TOML", () => {
     const settings: Settings = {
       host_roles: { "claude-code": "planner", "other host": "reviewer" },
       role_hosts: { worker: "other host" },
-      work_balancer: { enabled: false },
+      quota_balancer: { enabled: false },
       base_branch: "release/1.0",
       checks: ["bun run lint", 'echo "quoted" \\ back', "tab\there", "line\nbreak", "ünïcode", "del\x7f", ""],
       shared_folders: [],

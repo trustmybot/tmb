@@ -641,7 +641,7 @@ export function registerSubscriptionHost(id: string): void {
   subscriptionHosts.add(id);
 }
 
-function workBalancer(value: unknown): SettingValues["work_balancer"] {
+function quotaBalancer(value: unknown): SettingValues["quota_balancer"] {
   const checkedTable = (path: string[], input: unknown, keys: string[]) => {
     const name = path.join(".");
     const table = atKey(path, () => namedTable(name, input));
@@ -652,13 +652,13 @@ function workBalancer(value: unknown): SettingValues["work_balancer"] {
     }
     return table;
   };
-  const table = checkedTable(["work_balancer"], value, ["enabled", "limits"]);
-  if (typeof table.enabled !== "boolean") throw new SettingError("work_balancer.enabled must be true or false", ["work_balancer", "enabled"]);
+  const table = checkedTable(["quota_balancer"], value, ["enabled", "limits"]);
+  if (typeof table.enabled !== "boolean") throw new SettingError("quota_balancer.enabled must be true or false", ["quota_balancer", "enabled"]);
   if (!Object.hasOwn(table, "limits")) return { enabled: table.enabled };
 
-  const limits = checkedTable(["work_balancer", "limits"], table.limits, [...subscriptionHosts]);
+  const limits = checkedTable(["quota_balancer", "limits"], table.limits, [...subscriptionHosts]);
   for (const [host, input] of Object.entries(limits)) {
-    const path = ["work_balancer", "limits", host];
+    const path = ["quota_balancer", "limits", host];
     const windows = checkedTable(path, input, ["five_hour", "weekly"]);
     for (const [window, percent] of Object.entries(windows)) {
       if (typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 100) {
@@ -666,7 +666,7 @@ function workBalancer(value: unknown): SettingValues["work_balancer"] {
       }
     }
   }
-  return { enabled: table.enabled, limits: limits as NonNullable<SettingValues["work_balancer"]["limits"]> };
+  return { enabled: table.enabled, limits: limits as NonNullable<SettingValues["quota_balancer"]["limits"]> };
 }
 
 /** Checks the dashboard's Theme settings: each key one of them, each value one it takes. Throws SettingError. */
@@ -791,8 +791,8 @@ export function validateShape<N extends SettingName>(name: N, value: unknown): S
   switch (name) {
     case "host_roles":
       return hostRoles(value) as SettingValues[N];
-    case "work_balancer":
-      return workBalancer(value) as SettingValues[N];
+    case "quota_balancer":
+      return quotaBalancer(value) as SettingValues[N];
     case "role_hosts":
       return roleHosts(value) as SettingValues[N];
     case "base_branch":

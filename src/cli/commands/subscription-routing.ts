@@ -19,7 +19,7 @@ export async function dispatchPlan(
     : hostStartToRun(store, projectDir, host ? { ...request, host } : request, local);
   const initial = record((store) => {
     const settings = readSettings(store);
-    const policy = settings.work_balancer;
+    const policy = settings.quota_balancer;
     if (!policy || role === PLANNER_ROLE) return { legacy: plan(store) };
     const managed = role === WORKER || role === REVIEWER;
     const configured = hostsSetUp(settings);
@@ -40,7 +40,7 @@ export async function dispatchPlan(
       const planners = configured.filter((host) => settings.host_roles?.[host] === PLANNER_ROLE);
       const own = (parent && store.getSession(parent)?.host) || subscriptionPlanner(env) || (planners.length === 1 ? planners[0] : undefined);
       if (!own || !planners.includes(own) || (pinned && pinned !== own)) {
-        throw new HandlerError("refused", "Balancing is off. Start from the planner's session on its own host or enable work_balancer.");
+        throw new HandlerError("refused", "Quota Balancer is off. Start from the planner's session on its own host or enable quota_balancer.");
       }
       hosts = [own];
     }
@@ -50,7 +50,7 @@ export async function dispatchPlan(
   if (initial.legacy !== undefined) return initial.legacy;
   const readings = await Promise.all(initial.hosts.map(async (host) => ({ host, quota: await read(host, env) })));
   return record((store) => {
-    const policy = readSettings(store).work_balancer;
+    const policy = readSettings(store).quota_balancer;
     if (!policy || JSON.stringify(policy) !== JSON.stringify(initial.policy)) {
       throw new HandlerError("refused", "Subscription policy changed during dispatch. Retry the start.");
     }

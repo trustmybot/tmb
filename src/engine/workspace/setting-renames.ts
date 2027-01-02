@@ -2,6 +2,9 @@
 import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.ts";
 import { type RepoPolicy, SYNC_DEFAULTS, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
 
+export const LEGACY_BALANCER_KEY = "work_balancer";
+export const BALANCER_CONFLICT = `${LEGACY_BALANCER_KEY} is now quota_balancer. Give quota_balancer alone.`;
+
 /**
  * The names the resolution strategy's setting was stored under before the industry's terms
  * (CODE_GRAPH.md, "Name-based and type-based resolution"): a record written then still holds them,

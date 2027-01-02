@@ -85,7 +85,7 @@ export function hostStartOf(
 ): HostStart | null {
   if (actor.kind !== "agent") return null;
   const settings = readSettings(store);
-  const policy = settings.work_balancer;
+  const policy = settings.quota_balancer;
   const managed = role === WORKER || role === REVIEWER;
   const named = managed && policy?.enabled === false ? actor.host : settings.role_hosts?.[role];
   if (policy && actor.role !== role && (policy.enabled || policy.limits)) {

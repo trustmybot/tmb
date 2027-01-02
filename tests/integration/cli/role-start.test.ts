@@ -2017,7 +2017,7 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
       withStore((store) => store.createFeature(planner, { name: "feat/x", baseBranch: "main", baseCommit: git(project, "rev-parse", "main") }));
       await new FeatureCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }).run(["brief", "feat/x", "--json"]);
     }
-    writeSettings(project, { host_roles, work_balancer: { enabled: true }, role_models: { "claude-code": { [role]: pair } } });
+    writeSettings(project, { host_roles, quota_balancer: { enabled: true }, role_models: { "claude-code": { [role]: pair } } });
     expect(await starter.start(project, { role, prompt }), errors.join("\n")).toBe(0);
     expect(JSON.parse(readFileSync(path.join(project, "options.json"), "utf8")).subscriptionAccount).toBe("a".repeat(64));
     expect(probes.sort()).toEqual(["claude-code", "codex"]);
@@ -2030,7 +2030,7 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
 
   test("an empty pin is refused before probing", async () => {
     const prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
-    writeSettings(project, { host_roles, work_balancer: { enabled: true } });
+    writeSettings(project, { host_roles, quota_balancer: { enabled: true } });
     expect(await starter.start(project, { role: "worker", prompt, host: "" })).toBe(1);
     expect(probes).toEqual([]);
     expect(errors.join(" ")).toContain("--host");
@@ -2040,7 +2040,7 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
     const prompt = "task_id=" + withStore((store) => appendOpenTask(store, project, planner));
     const request = { role: "worker", prompt, host: "claude-code" };
     const limits = { "claude-code": { weekly: 90 }, codex: { weekly: 90 } };
-    writeSettings(project, { host_roles, work_balancer: { enabled: true, limits } });
+    writeSettings(project, { host_roles, quota_balancer: { enabled: true, limits } });
     expect(await starter.start(project, { ...request, billing: "api" })).toBe(1);
     expect(errors.join(" ")).toContain("without API billing");
     used = 90;
@@ -2050,7 +2050,7 @@ describe.skipIf(!POSIX)("subscription dispatch", () => {
     expect(probes).toEqual(["claude-code", "claude-code", "claude-code", "codex"]);
     expect(errors.join(" ")).toContain("Next blocked window resets");
     expect(existsSync(path.join(project, "claude.args"))).toBe(false);
-    writeSettings(project, { work_balancer: { enabled: false, limits } });
+    writeSettings(project, { quota_balancer: { enabled: false, limits } });
     expect(await retry()).toBe(1);
     expect(errors.at(-1)).toContain("planner's session");
     expect(await starter.start(project, { role: "worker", prompt })).toBe(1);
@@ -2070,7 +2070,7 @@ for (const [scenario, original, used, refusal] of [
   registerSubscriptionHost(host);
   registerRoleCommand(host, () => ({ argv: ["unused"] }));
   registerResume(host, { holds: () => true, command: () => ({ argv: ["unused"] }) });
-  writeSettings(dir, { host_roles: { [host]: "planner" }, work_balancer: { enabled: true, limits: { [host]: { weekly: 80 } } } });
+  writeSettings(dir, { host_roles: { [host]: "planner" }, quota_balancer: { enabled: true, limits: { [host]: { weekly: 80 } } } });
   const id = withStore((store) => {
     store.createRole(PLANNER, { name: role, purpose: "Draws screens.", prompt: "You draw screens." });
     const session = store.openSession({ host, hostSessionId: "conversation", role, launchFolder: "." });

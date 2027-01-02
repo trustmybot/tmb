@@ -139,7 +139,7 @@ test("dispatch rechecks Claude after a slow Codex probe and rejects stale Codex 
     });
     let claude = quota(42);
     record.set("host_roles", { "claude-code": "planner", codex: "planner" });
-    record.set("work_balancer", { enabled: true, limits: { "claude-code": { weekly: 90 } } });
+    record.set("quota_balancer", { enabled: true, limits: { "claude-code": { weekly: 90 } } });
     const task = appendOpenTask(record.store, record.dir, { kind: "agent", role: "planner", host: "codex" });
     const ready = Promise.withResolvers<void>();
     const plan = dispatchPlan(use => use(record.store), record.dir, { role: "worker", prompt: "task_id=" + task },

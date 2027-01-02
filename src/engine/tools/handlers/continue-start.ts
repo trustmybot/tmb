@@ -127,7 +127,7 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   const resume = resumeOf(host)!;
   if (!resume.holds(hostSessionId)) throw refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. ${startAgain(store, projectDir, run, conversation)}`);
   const settings = readSettings(store);
-  if (settings.work_balancer && run.billing !== "subscription") throw refused("Cannot verify subscription billing for this conversation. Start a new subscription run.");
+  if (settings.quota_balancer && run.billing !== "subscription") throw refused("Cannot verify subscription billing for this conversation. Start a new subscription run.");
   const preference = settings.role_models?.[host]?.[role];
   const cap = preference?.range === undefined ? Infinity : preference.max_usd ?? DEFAULT_MAX_USD;
   if (maxUsd !== undefined && !(Number.isFinite(maxUsd) && maxUsd > 0)) throw refused("--max-usd must be a positive number of US dollars");
